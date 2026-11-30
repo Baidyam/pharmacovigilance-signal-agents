@@ -1,0 +1,22 @@
+# Secrets: API keys live only in a local .env
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+
+# Tools
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# API response cache and run output
+.cache/
+runs/
