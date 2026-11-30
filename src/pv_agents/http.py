@@ -1,0 +1,139 @@
+"""Shared HTTP client for the public APIs: caching, rate limiting and retries.
+
+API keys are passed as ``secret_params``. They are sent with the request but
+never become part of the cache key and are never logged.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+
+from pv_agents.cache import ResponseCache, make_key
+
+log = logging.getLogger(__name__)
+
+USER_AGENT = "pv-signal-agents/0.1 (research prototype)"
+RETRY_STATUSES = {429, 500, 502, 503, 504}
+_NOT_FOUND = {"__not_found__": True}
+
+
+class ApiError(RuntimeError):
+    pass
+
+
+class HttpClient:
+    def __init__(
+        self,
+        cache: ResponseCache | None = None,
+        client: httpx.Client | None = None,
+        max_retries: int = 3,
+        backoff_seconds: float = 1.0,
+    ):
+        self.cache = cache
+        self.client = client or httpx.Client(timeout=30, headers={"User-Agent": USER_AGENT})
+        self.max_retries = max_retries
+        self.backoff_seconds = backoff_seconds
+        self._last_call: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    def _wait_for_slot(self, host: str, min_interval: float) -> None:
+        if min_interval <= 0:
+            return
+        with self._lock:
+            now = time.monotonic()
+            wait = self._last_call.get(host, 0.0) + min_interval - now
+            self._last_call[host] = now + max(wait, 0.0)
+        if wait > 0:
+            time.sleep(wait)
+
+    def _fetch(self, url: str, params: dict[str, Any], min_interval: float) -> httpx.Response:
+        host = urlparse(url).netloc
+        for attempt in range(self.max_retries + 1):
+            self._wait_for_slot(host, min_interval)
+            try:
+                response = self.client.get(url, params=params)
+            except httpx.TransportError as exc:
+                if attempt == self.max_retries:
+                    raise ApiError(f"{host}: network error: {exc}") from exc
+            else:
+                if response.status_code not in RETRY_STATUSES or attempt == self.max_retries:
+                    return response
+                retry_after = response.headers.get("Retry-After", "")
+                if retry_after.isdigit():
+                    time.sleep(int(retry_after))
+                    continue
+            time.sleep(self.backoff_seconds * 2**attempt)
+        raise AssertionError("unreachable")
+
+    def _get(
+        self,
+        kind: str,
+        namespace: str,
+        url: str,
+        params: dict[str, Any],
+        secret_params: dict[str, Any] | None,
+        min_interval: float,
+        not_found_ok: bool,
+    ) -> Any:
+        key = make_key(f"{namespace}:{kind}", url, params)
+        if self.cache is not None:
+            cached = self.cache.get(key)
+            if cached is not None:
+                return None if cached == _NOT_FOUND else cached
+
+        sent = {**params, **{k: v for k, v in (secret_params or {}).items() if v}}
+        response = self._fetch(url, sent, min_interval)
+        host = urlparse(url).netloc
+
+        if response.status_code == 404 and not_found_ok:
+            value = None
+        elif response.status_code >= 400:
+            raise ApiError(f"{host} returned HTTP {response.status_code}: {response.text[:300]}")
+        else:
+            value = response.json() if kind == "json" else response.text
+
+        if self.cache is not None:
+            self.cache.set(key, namespace, _NOT_FOUND if value is None else value)
+        log.debug("fetched %s %s", host, urlparse(url).path)
+        return value
+
+    def get_json(
+        self,
+        namespace: str,
+        url: str,
+        params: dict[str, Any],
+        *,
+        secret_params: dict[str, Any] | None = None,
+        min_interval: float = 0.0,
+        not_found_ok: bool = False,
+    ) -> Any:
+        """GET a JSON response. Returns None for a 404 when ``not_found_ok`` is set."""
+        return self._get("json", namespace, url, params, secret_params, min_interval, not_found_ok)
+
+    def get_text(
+        self,
+        namespace: str,
+        url: str,
+        params: dict[str, Any],
+        *,
+        secret_params: dict[str, Any] | None = None,
+        min_interval: float = 0.0,
+    ) -> str:
+        return self._get("text", namespace, url, params, secret_params, min_interval, False)
+
+
+_default: HttpClient | None = None
+
+
+def default_client() -> HttpClient:
+    """The process-wide client, with the on-disk cache."""
+    global _default
+    if _default is None:
+        _default = HttpClient(cache=ResponseCache())
+    return _default
