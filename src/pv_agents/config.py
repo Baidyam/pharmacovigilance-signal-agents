@@ -7,7 +7,24 @@ from pathlib import Path
 
 from dotenv import find_dotenv, load_dotenv
 
-load_dotenv(find_dotenv(usecwd=True))
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load_env() -> None:
+    """Load .env from PV_ENV_FILE, else the working directory, else the project root.
+
+    An MCP client such as Claude Desktop starts the server from its own folder,
+    so the working directory alone would miss the project's .env.
+    """
+    explicit = os.environ.get("PV_ENV_FILE")
+    if explicit:
+        load_dotenv(explicit)
+        return
+    found = find_dotenv(usecwd=True)
+    load_dotenv(found or PROJECT_ROOT / ".env")
+
+
+_load_env()
 
 
 def _get(name: str) -> str | None:

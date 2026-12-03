@@ -36,7 +36,8 @@ class ResponseCache:
         )
         self._conn.commit()
 
-    def get(self, key: str) -> Any | None:
+    def get_entry(self, key: str) -> tuple[float, Any] | None:
+        """Return (stored_at as a Unix time, value), or None if missing or expired."""
         with self._lock:
             row = self._conn.execute(
                 "SELECT stored_at, body FROM responses WHERE key = ?", (key,)
@@ -46,13 +47,18 @@ class ResponseCache:
         stored_at, body = row
         if time.time() - stored_at > self.ttl_seconds:
             return None
-        return json.loads(body)
+        return stored_at, json.loads(body)
 
-    def set(self, key: str, namespace: str, value: Any) -> None:
+    def get(self, key: str) -> Any | None:
+        entry = self.get_entry(key)
+        return None if entry is None else entry[1]
+
+    def set(self, key: str, namespace: str, value: Any, stored_at: float | None = None) -> None:
+        """Store a value. ``stored_at`` defaults to now; pass the fetch time to keep them identical."""
         with self._lock:
             self._conn.execute(
                 "INSERT OR REPLACE INTO responses (key, namespace, stored_at, body) VALUES (?, ?, ?, ?)",
-                (key, namespace, time.time(), json.dumps(value)),
+                (key, namespace, time.time() if stored_at is None else stored_at, json.dumps(value)),
             )
             self._conn.commit()
 

@@ -11,6 +11,7 @@ import re
 from pv_agents import config
 from pv_agents.http import HttpClient, default_client
 from pv_agents.schemas import LabelDocument, LabelEvidence, LabelMatch
+from pv_agents.tools.text import normalize_text, snippet, term_pattern
 
 LABEL_URL = "https://api.fda.gov/drug/label.json"
 MIN_INTERVAL = 0.25
@@ -25,7 +26,6 @@ SAFETY_SECTIONS = [
     "precautions",
     "adverse_reactions",
 ]
-SNIPPET_CHARS = 200
 
 
 def _rank(result: dict, ingredient: str) -> tuple:
@@ -95,38 +95,6 @@ def get_label(ingredient: str, brand: str | None = None, client: HttpClient | No
     )
 
 
-def _normalize(text: str) -> str:
-    text = text.replace("’", "'").replace("^", "'").lower()
-    return re.sub(r"\s+", " ", text)
-
-
-def _word_pattern(word: str) -> str:
-    # "fournier's", "fourniers" and "fournier^s" all match each other
-    bare = word.replace("'", "")
-    if bare.endswith("s") and len(bare) > 1:
-        return re.escape(bare[:-1]) + "'?s"
-    return re.escape(bare)
-
-
-def _term_pattern(term: str) -> re.Pattern:
-    # Whole words; spaces and hyphens are interchangeable
-    words = re.split(r"[\s\-]+", _normalize(term).strip())
-    parts = [_word_pattern(w) for w in words if w]
-    return re.compile(r"\b" + r"[\s\-]+".join(parts) + r"\b")
-
-
-def _snippet(text: str, start: int, end: int) -> str:
-    """Text around a match, widened or trimmed so it starts and ends on whole words."""
-    left = max(0, start - SNIPPET_CHARS)
-    right = min(len(text), end + SNIPPET_CHARS)
-    if left > 0:
-        left = text.find(" ", left, start) + 1 or left
-    if right < len(text):
-        cut = text.rfind(" ", end, right)
-        right = cut if cut != -1 else right
-    return text[left:right].strip()
-
-
 def find_event_in_label(label: LabelDocument | None, event: str, synonyms: list[str] | None = None) -> LabelEvidence:
     """Search a label's safety sections for an event and its synonyms.
 
@@ -150,12 +118,12 @@ def find_event_in_label(label: LabelDocument | None, event: str, synonyms: list[
         text = label.sections.get(section)
         if not text:
             continue
-        normalized = _normalize(text)
+        normalized = normalize_text(text)
         for term in terms:
-            found = _term_pattern(term).search(normalized)
+            found = term_pattern(term).search(normalized)
             if found:
-                snippet = _snippet(normalized, found.start(), found.end())
-                matches.append(LabelMatch(section=section, term=term, snippet=snippet))
+                around = snippet(normalized, found.start(), found.end())
+                matches.append(LabelMatch(section=section, term=term, snippet=around))
                 break  # one match per section is enough
 
     drug = (label.brand_names or label.generic_names or label.substance_names or [""])[0]

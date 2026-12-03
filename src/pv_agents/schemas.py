@@ -7,10 +7,10 @@ trusting a model's word.
 
 from __future__ import annotations
 
-from datetime import date
-from typing import Literal
+from datetime import date, datetime
+from typing import Any, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # --- Query ------------------------------------------------------------------
 
@@ -109,6 +109,15 @@ class DisproportionalityResult(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+class FaersDisproportionality(BaseModel):
+    """FAERS counts and the statistics computed from them, as one piece of evidence."""
+
+    evidence_id: str
+    counts: FaersCounts
+    stats: DisproportionalityResult
+    limitations: list[str]
+
+
 # --- Drug label ---------------------------------------------------------------
 
 
@@ -161,10 +170,136 @@ class Paper(BaseModel):
     year: int | None
     publication_types: list[str]
     doi: str | None
+    # A real field, always derived from the PMID, so it appears both in JSON
+    # output and in published schemas (computed fields are left out of the latter)
+    evidence_id: str = ""
 
-    @property
-    def evidence_id(self) -> str:
-        return f"pmid-{self.pmid}"
+    @model_validator(mode="after")
+    def _derive_evidence_id(self) -> Paper:
+        self.evidence_id = f"pmid-{self.pmid}"
+        return self
+
+
+class LiteratureSearch(BaseModel):
+    query: str
+    total_count: int = Field(description="All PubMed matches; only the top ones are returned")
+    papers: list[Paper]
+
+
+# --- Clinical trials ---------------------------------------------------------------
+
+
+class TrialSummary(BaseModel):
+    """One study registered on ClinicalTrials.gov."""
+
+    evidence_id: str
+    nct_id: str
+    title: str
+    status: str | None
+    phases: list[str]
+    enrollment: int | None
+    has_results: bool
+    start_date: str | None
+    completion_date: str | None
+    sponsor: str | None
+    conditions: list[str]
+    interventions: list[str]
+
+
+class TrialSearch(BaseModel):
+    intervention: str
+    condition: str | None
+    total_count: int
+    trials: list[TrialSummary]
+
+
+class ArmCount(BaseModel):
+    """Participants with one event in one arm of a trial."""
+
+    group_id: str
+    arm: str
+    affected: int | None
+    at_risk: int | None
+
+
+class TrialEventRow(BaseModel):
+    term: str = Field(description="MedDRA term as reported by the sponsor")
+    organ_system: str | None
+    seriousness: Literal["serious", "other"]
+    arms: list[ArmCount]
+
+
+class TrialArm(BaseModel):
+    group_id: str
+    title: str
+    serious_affected: int | None
+    serious_at_risk: int | None
+    deaths: int | None
+
+
+class TrialAdverseEvents(BaseModel):
+    """Adverse events reported in a trial's posted results, per arm.
+
+    Unlike FAERS, a trial has a comparator arm and a known number at risk.
+    """
+
+    evidence_id: str
+    nct_id: str
+    title: str
+    has_results: bool
+    time_frame: str | None
+    other_events_threshold_pct: float | None = Field(
+        description="Non-serious events were reported only above this frequency, so a missing term is not a zero"
+    )
+    arms: list[TrialArm]
+    terms_searched: list[str]
+    matches: list[TrialEventRow]
+    total_event_terms: int = Field(description="How many distinct event rows the trial reported")
+
+
+# --- Standard tool envelope ---------------------------------------------------------
+
+ENVELOPE_VERSION = "1.0"
+T = TypeVar("T")
+
+
+class Provenance(BaseModel):
+    """Where a result came from and how fresh it is."""
+
+    source: str = Field(description="Data source, e.g. 'openFDA drug event (FAERS)'")
+    source_url: str | None
+    retrieved_at: datetime | None = Field(
+        description="When the oldest response used was fetched from the API (cached answers keep their original time)"
+    )
+    from_cache: bool = Field(description="True when every response came from the local cache")
+    data_as_of: str | None = Field(description="The source's own last-updated date, when it reports one")
+    responses: int = Field(description="API responses used, from the network or the cache")
+    network_calls: int = Field(description="Responses fetched from the network for this call")
+
+
+class ErrorInfo(BaseModel):
+    code: Literal["invalid_input", "upstream_error", "unknown_tool", "tool_error", "internal_error"]
+    message: str
+    retryable: bool = Field(description="True when the same call may succeed later")
+
+
+class ToolEnvelope(BaseModel, Generic[T]):
+    """The one shape every MCP tool returns, whatever the source API sent back.
+
+    Read ``status`` first. ``data`` holds the tool-specific result; it is null
+    on error and may be null when the thing asked about was not found.
+    """
+
+    envelope_version: Literal["1.0"] = ENVELOPE_VERSION
+    tool: str
+    status: Literal["ok", "not_found", "error"]
+    summary: str = Field(description="One-line, human-readable result")
+    request: dict[str, Any] = Field(description="The arguments the tool ran with")
+    evidence_ids: list[str] = Field(description="IDs to cite for claims based on this result")
+    warnings: list[str] = Field(description="Things to keep in mind before using this result")
+    provenance: Provenance
+    error: ErrorInfo | None = None
+    data: T | None = None
 
 
 # --- Assessment ------------------------------------------------------------------

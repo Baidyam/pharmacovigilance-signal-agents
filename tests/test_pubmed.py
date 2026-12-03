@@ -45,6 +45,14 @@ def test_parse_structured_abstract_and_inline_tags():
     assert second.publication_types == ["Letter"]
 
 
+def test_evidence_id_always_follows_pmid():
+    paper = parse_pubmed_xml(XML)[0]
+    assert paper.model_dump()["evidence_id"] == "pmid-111"
+    # A wrong ID passed in is overwritten, so a citation can never point elsewhere
+    forged = paper.model_copy(update={"evidence_id": "pmid-999"})
+    assert type(paper).model_validate(forged.model_dump()).evidence_id == "pmid-111"
+
+
 def test_build_query_uses_faers_term_safely():
     q = build_query("dapagliflozin", "FOURNIER^S GANGRENE")
     assert q == "\"dapagliflozin\"[Title/Abstract] AND \"FOURNIER'S GANGRENE\"[Title/Abstract]"

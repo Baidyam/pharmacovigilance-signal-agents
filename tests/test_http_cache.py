@@ -41,6 +41,26 @@ def test_cache_file_never_contains_the_api_key(make_client, tmp_path):
     assert b"super-secret-value" not in (tmp_path / "cache.sqlite").read_bytes()
 
 
+def test_api_key_never_reaches_the_logs(make_client, caplog):
+    import logging
+
+    caplog.set_level(logging.DEBUG)
+    # Restore what http.py sets, in case caplog lowered it
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+    client = make_client(lambda r: httpx.Response(200, json={"ok": True}))
+    client.get_json("ns", URL, {"q": "x"}, secret_params={"api_key": "super-secret-value"})
+    assert "super-secret-value" not in caplog.text
+
+
+def test_httpx_request_logging_is_quiet():
+    import logging
+
+    import pv_agents.http  # noqa: F401  (importing applies the setting)
+
+    assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING
+
+
 def test_empty_secret_is_not_sent(make_client):
     seen = []
 
@@ -75,6 +95,30 @@ def test_client_error_raises(make_client):
     client = make_client(lambda r: httpx.Response(400, text="bad query"))
     with pytest.raises(ApiError, match="400"):
         client.get_json("ns", URL, {})
+
+
+def test_record_calls_reports_network_then_cache(make_client):
+    from pv_agents.http import record_calls
+
+    body = {"meta": {"last_updated": "2026-11-27"}, "results": []}
+    client = make_client(lambda r: httpx.Response(200, json=body))
+    with record_calls() as first:
+        client.get_json("ns", URL, {"q": "x"})
+    with record_calls() as second:
+        client.get_json("ns", URL, {"q": "x"})
+    assert [c.from_cache for c in first] == [False]
+    assert [c.from_cache for c in second] == [True]
+    # A cached answer keeps the time it was originally fetched
+    assert second[0].fetched_at == first[0].fetched_at
+    assert second[0].data_as_of == "2026-11-27"
+    assert first[0].host == "api.example.org"
+
+
+def test_nothing_is_recorded_outside_record_calls(make_client):
+    from pv_agents.http import _recorder
+
+    make_client(lambda r: httpx.Response(200, json={})).get_json("ns", URL, {})
+    assert _recorder.get() is None
 
 
 def test_expired_entries_are_ignored(tmp_path):
