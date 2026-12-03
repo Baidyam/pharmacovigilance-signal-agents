@@ -13,6 +13,7 @@ from pv_agents.tools.label import find_event_in_label, get_label
 from pv_agents.tools.pubmed import build_query, fetch_abstracts, search_pubmed
 from pv_agents.tools.rxnorm import normalize_drug
 from pv_agents.tools.stats import compute_disproportionality
+from pv_agents.tools.trials import get_trial_adverse_events, search_trials
 
 
 def fmt_ci(ci: tuple[float, float] | None) -> str:
@@ -83,6 +84,17 @@ def main() -> int:
     print(f"   {search.total_count} papers; top {len(search.pmids)}:")
     for paper in fetch_abstracts(search.pmids):
         print(f"   - PMID {paper.pmid} ({paper.year}, {', '.join(paper.publication_types[:2])}): {paper.title[:90]}")
+
+    print("\n7. ClinicalTrials.gov")
+    trials = search_trials(ingredient, max_results=3)
+    print(f"   {trials.total_count} trials with posted results; largest:")
+    terms = [args.event] + args.synonym
+    for trial in trials.trials:
+        print(f"   - {trial.nct_id} ({', '.join(trial.phases) or 'no phase'}, n={trial.enrollment}): {trial.title[:70]}")
+        ae = get_trial_adverse_events(trial.nct_id, terms=terms)
+        for row in ae.matches if ae else []:
+            arms = ", ".join(f"{a.arm} {a.affected}/{a.at_risk}" for a in row.arms)
+            print(f"       {row.term} ({row.seriousness}): {arms}")
 
     print("\nDone. Every number above came from a tool; no model was involved.\n")
     return 0

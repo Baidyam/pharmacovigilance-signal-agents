@@ -18,6 +18,11 @@ from pv_agents.cache import ResponseCache, make_key
 
 log = logging.getLogger(__name__)
 
+# httpx logs each request's full URL at INFO, and API keys travel in the URL.
+# Keep those loggers quiet so a key can never reach a log file.
+for _name in ("httpx", "httpcore"):
+    logging.getLogger(_name).setLevel(logging.WARNING)
+
 USER_AGENT = "pv-signal-agents/0.1 (research prototype)"
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 _NOT_FOUND = {"__not_found__": True}

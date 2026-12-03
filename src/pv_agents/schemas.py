@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # --- Query ------------------------------------------------------------------
 
@@ -109,6 +109,15 @@ class DisproportionalityResult(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+class FaersDisproportionality(BaseModel):
+    """FAERS counts and the statistics computed from them, as one piece of evidence."""
+
+    evidence_id: str
+    counts: FaersCounts
+    stats: DisproportionalityResult
+    limitations: list[str]
+
+
 # --- Drug label ---------------------------------------------------------------
 
 
@@ -161,10 +170,91 @@ class Paper(BaseModel):
     year: int | None
     publication_types: list[str]
     doi: str | None
+    # A real field, always derived from the PMID, so it appears both in JSON
+    # output and in published schemas (computed fields are left out of the latter)
+    evidence_id: str = ""
 
-    @property
-    def evidence_id(self) -> str:
-        return f"pmid-{self.pmid}"
+    @model_validator(mode="after")
+    def _derive_evidence_id(self) -> Paper:
+        self.evidence_id = f"pmid-{self.pmid}"
+        return self
+
+
+class LiteratureSearch(BaseModel):
+    query: str
+    total_count: int = Field(description="All PubMed matches; only the top ones are returned")
+    papers: list[Paper]
+
+
+# --- Clinical trials ---------------------------------------------------------------
+
+
+class TrialSummary(BaseModel):
+    """One study registered on ClinicalTrials.gov."""
+
+    evidence_id: str
+    nct_id: str
+    title: str
+    status: str | None
+    phases: list[str]
+    enrollment: int | None
+    has_results: bool
+    start_date: str | None
+    completion_date: str | None
+    sponsor: str | None
+    conditions: list[str]
+    interventions: list[str]
+
+
+class TrialSearch(BaseModel):
+    intervention: str
+    condition: str | None
+    total_count: int
+    trials: list[TrialSummary]
+
+
+class ArmCount(BaseModel):
+    """Participants with one event in one arm of a trial."""
+
+    group_id: str
+    arm: str
+    affected: int | None
+    at_risk: int | None
+
+
+class TrialEventRow(BaseModel):
+    term: str = Field(description="MedDRA term as reported by the sponsor")
+    organ_system: str | None
+    seriousness: Literal["serious", "other"]
+    arms: list[ArmCount]
+
+
+class TrialArm(BaseModel):
+    group_id: str
+    title: str
+    serious_affected: int | None
+    serious_at_risk: int | None
+    deaths: int | None
+
+
+class TrialAdverseEvents(BaseModel):
+    """Adverse events reported in a trial's posted results, per arm.
+
+    Unlike FAERS, a trial has a comparator arm and a known number at risk.
+    """
+
+    evidence_id: str
+    nct_id: str
+    title: str
+    has_results: bool
+    time_frame: str | None
+    other_events_threshold_pct: float | None = Field(
+        description="Non-serious events were reported only above this frequency, so a missing term is not a zero"
+    )
+    arms: list[TrialArm]
+    terms_searched: list[str]
+    matches: list[TrialEventRow]
+    total_event_terms: int = Field(description="How many distinct event rows the trial reported")
 
 
 # --- Assessment ------------------------------------------------------------------

@@ -41,6 +41,26 @@ def test_cache_file_never_contains_the_api_key(make_client, tmp_path):
     assert b"super-secret-value" not in (tmp_path / "cache.sqlite").read_bytes()
 
 
+def test_api_key_never_reaches_the_logs(make_client, caplog):
+    import logging
+
+    caplog.set_level(logging.DEBUG)
+    # Restore what http.py sets, in case caplog lowered it
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+    client = make_client(lambda r: httpx.Response(200, json={"ok": True}))
+    client.get_json("ns", URL, {"q": "x"}, secret_params={"api_key": "super-secret-value"})
+    assert "super-secret-value" not in caplog.text
+
+
+def test_httpx_request_logging_is_quiet():
+    import logging
+
+    import pv_agents.http  # noqa: F401  (importing applies the setting)
+
+    assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING
+
+
 def test_empty_secret_is_not_sent(make_client):
     seen = []
 
