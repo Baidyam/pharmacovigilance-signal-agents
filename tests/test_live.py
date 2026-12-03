@@ -66,7 +66,10 @@ async def test_mcp_server_over_stdio():
     async with Client(params) as mcp_client:
         assert len((await mcp_client.list_tools()).tools) == 8
         result = await mcp_client.call_tool("normalize_drug", {"name": "Farxiga"})
-        assert result.structured_content["ingredients"] == ["dapagliflozin"]
+        envelope = result.structured_content
+        assert envelope["status"] == "ok"
+        assert envelope["data"]["ingredients"] == ["dapagliflozin"]
+        assert envelope["provenance"]["source"] == "RxNorm (NLM RxNav)"
 
 
 def test_pubmed_finds_papers(client):

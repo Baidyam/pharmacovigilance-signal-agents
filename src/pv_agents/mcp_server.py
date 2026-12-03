@@ -1,8 +1,14 @@
 """MCP server that exposes the pharmacovigilance tools to any MCP client.
 
-This module is a thin adapter: it validates inputs, calls the functions in
-``pv_agents.tools`` and turns known failures into clear tool errors. It holds
-no analysis logic of its own.
+This module is a thin adapter. For each call it:
+  1. validates the arguments against the published input schema,
+  2. calls the functions in ``pv_agents.tools``, which translate the arguments
+     into each API's own request format and parse each API's own response,
+  3. wraps the result in one standard ``ToolEnvelope``.
+
+Every outcome, whether success, not found, bad input, API failure, an
+unknown tool or a bug, comes back as the same envelope, so a client needs
+one reader for all tools. It holds no analysis logic of its own.
 
 Run it:
     pv-mcp                                  # stdio, for Claude Desktop or Claude Code
@@ -15,30 +21,35 @@ Logs go to stderr.
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
+from mcp.shared.exceptions import MCPError
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field, ValidationError
 
 from pv_agents import __version__
-from pv_agents.http import ApiError
+from pv_agents.http import ApiError, CallRecord, record_calls
 from pv_agents.schemas import (
     DisproportionalityResult,
     DrugNormalization,
+    ErrorInfo,
     EventTermResolution,
     FaersDisproportionality,
     LabelEvidence,
     LiteratureSearch,
+    Provenance,
     Table2x2,
+    ToolEnvelope,
     TrialAdverseEvents,
     TrialSearch,
 )
@@ -61,9 +72,25 @@ FAERS_LIMITATIONS = [
     "Reporting can be stimulated by publicity, label changes or litigation.",
 ]
 
+# Which source each tool reads, for the envelope's provenance
+SOURCES: dict[str, tuple[str, str | None]] = {
+    "normalize_drug": ("RxNorm (NLM RxNav)", "https://rxnav.nlm.nih.gov/REST"),
+    "resolve_adverse_event": ("openFDA drug event (FAERS)", "https://api.fda.gov/drug/event.json"),
+    "faers_disproportionality": ("openFDA drug event (FAERS)", "https://api.fda.gov/drug/event.json"),
+    "compute_disproportionality": ("Local computation", None),
+    "check_label_for_event": ("openFDA drug label", "https://api.fda.gov/drug/label.json"),
+    "search_literature": ("PubMed (NCBI E-utilities)", "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"),
+    "search_clinical_trials": ("ClinicalTrials.gov API v2", "https://clinicaltrials.gov/api/v2/studies"),
+    "get_trial_adverse_events": ("ClinicalTrials.gov API v2", "https://clinicaltrials.gov/api/v2/studies"),
+}
+
 INSTRUCTIONS = """\
 Tools for pharmacovigilance signal assessment over public data: FAERS (openFDA),
 FDA drug labels, PubMed and ClinicalTrials.gov.
+
+Every tool returns the same envelope. Read status first (ok, not_found or
+error), then summary, warnings and evidence_ids; the tool-specific result is
+in data. On error, error.retryable says whether to try again.
 
 Typical order for "is there a signal for drug X and event Y?":
 1. normalize_drug to get the ingredient.
@@ -72,12 +99,138 @@ Typical order for "is there a signal for drug X and event Y?":
    search_clinical_trials (these are independent).
 4. get_trial_adverse_events for the largest trials with results.
 
-Every result has an evidence_id; cite it for each claim. Statistics are computed
-by the tools; do not recalculate them. Never state that a drug causes an event.
-Read the resource pv://methodology for definitions and limitations.
+Cite evidence_ids for each claim. Statistics are computed by the tools; do not
+recalculate them. Never state that a drug causes an event. Read the resource
+pv://methodology for definitions and limitations.
 """
 
-server = MCPServer(
+
+# --- Envelope building ----------------------------------------------------------
+
+
+class EnvelopeError(ToolError):
+    """A failure the client should see as a structured error envelope."""
+
+    def __init__(self, code: str, message: str, retryable: bool = False):
+        super().__init__(message)
+        self.code = code
+        self.retryable = retryable
+
+
+def _provenance(tool: str, calls: Sequence[CallRecord] = ()) -> Provenance:
+    source, url = SOURCES.get(tool, ("Unknown", None))
+    as_of = sorted({c.data_as_of for c in calls if c.data_as_of})
+    return Provenance(
+        source=source,
+        source_url=url,
+        retrieved_at=min((c.fetched_at for c in calls), default=None),
+        from_cache=bool(calls) and all(c.from_cache for c in calls),
+        data_as_of=as_of[0] if as_of else None,  # the oldest, if responses disagree
+        responses=len(calls),
+        network_calls=sum(not c.from_cache for c in calls),
+    )
+
+
+def _envelope(
+    tool: str,
+    request: dict[str, Any],
+    calls: Sequence[CallRecord],
+    *,
+    data: Any,
+    summary: str,
+    status: Literal["ok", "not_found"] = "ok",
+    evidence_ids: Sequence[str] = (),
+    warnings: Sequence[str] = (),
+) -> ToolEnvelope:
+    return ToolEnvelope(
+        tool=tool,
+        status=status,
+        summary=summary,
+        request=request,
+        evidence_ids=list(evidence_ids),
+        warnings=list(warnings),
+        provenance=_provenance(tool, calls),
+        data=data,
+    )
+
+
+def _error_result(tool: str, request: dict[str, Any], error: ErrorInfo) -> CallToolResult:
+    envelope = ToolEnvelope(
+        tool=tool,
+        status="error",
+        summary=f"{tool} failed: {error.message}",
+        request=request,
+        evidence_ids=[],
+        warnings=[],
+        provenance=_provenance(tool),
+        error=error,
+    )
+    body = envelope.model_dump(mode="json")
+    return CallToolResult(
+        content=[TextContent(type="text", text=json.dumps(body, indent=2))],
+        structured_content=body,
+        is_error=True,
+    )
+
+
+def _classify(exc: ToolError) -> ErrorInfo:
+    cause = exc.__cause__
+    if isinstance(cause, EnvelopeError):
+        return ErrorInfo(code=cause.code, message=str(cause), retryable=cause.retryable)
+    if isinstance(cause, ValidationError):
+        # Field names and rules only; the rejected values are the caller's own data
+        problems = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in cause.errors())
+        return ErrorInfo(code="invalid_input", message=problems, retryable=False)
+    if str(exc).startswith("Unknown tool"):
+        return ErrorInfo(code="unknown_tool", message=str(exc), retryable=False)
+    return ErrorInfo(code="tool_error", message=str(exc), retryable=False)
+
+
+class EnvelopeServer(MCPServer):
+    """MCPServer whose every tool outcome, including failures the SDK raises
+    before a tool runs, is returned as a ToolEnvelope."""
+
+    async def call_tool(self, name, arguments, context=None):  # type: ignore[override]
+        try:
+            return await super().call_tool(name, arguments, context)
+        except MCPError:
+            raise  # protocol-level errors stay protocol-level
+        except UnexpectedToolError:
+            log.exception("Tool %r raised an unexpected exception", name)
+            error = ErrorInfo(code="internal_error", message="The tool hit an internal error.", retryable=False)
+            return _error_result(name, arguments, error)
+        except ToolError as exc:
+            error = _classify(exc)
+            log.info("Tool %r returned %s: %s", name, error.code, error.message)
+            return _error_result(name, arguments, error)
+
+
+@contextmanager
+def _calls(tool: str) -> Iterator[list[CallRecord]]:
+    """Record the API responses a tool uses and turn expected failures into envelope errors."""
+    started = time.perf_counter()
+    try:
+        with record_calls() as calls:
+            yield calls
+    except (ToolError, ValidationError):
+        # A ValidationError here is our bug, not the caller's input: it becomes
+        # an internal_error envelope instead of blaming the input.
+        raise
+    except ApiError as exc:
+        source = SOURCES[tool][0]
+        log.warning("%s: %s error: %s", tool, source, exc)
+        raise EnvelopeError(
+            "upstream_error", f"{source} request failed ({exc}). The service may be busy; try again shortly.", True
+        ) from exc
+    except ValueError as exc:
+        raise EnvelopeError("invalid_input", str(exc)) from exc
+    finally:
+        log.info("%s finished in %.2fs", tool, time.perf_counter() - started)
+
+
+# --- Server and tool inputs ---------------------------------------------------------
+
+server = EnvelopeServer(
     name="pv-signal",
     title="Pharmacovigilance Signal Tools",
     description="FAERS disproportionality, drug labels, PubMed and clinical trial evidence for drug-event pairs.",
@@ -105,48 +258,58 @@ Synonyms = Annotated[
 Count = Annotated[int, Field(ge=0, le=1_000_000_000)]
 
 
-@contextmanager
-def _tool_call(name: str, source: str) -> Iterator[None]:
-    """Log timing and turn expected failures into messages a model can act on."""
-    started = time.perf_counter()
-    try:
-        yield
-    except (ToolError, ValidationError):
-        # A ValidationError here is our bug, not the caller's input: let the SDK
-        # log it and return a generic error instead of blaming the input.
-        raise
-    except ApiError as exc:
-        log.warning("%s: %s error: %s", name, source, exc)
-        raise ToolError(f"{source} request failed ({exc}). The service may be busy; try again shortly.") from exc
-    except ValueError as exc:
-        raise ToolError(f"Invalid input: {exc}") from exc
-    finally:
-        log.info("%s finished in %.2fs", name, time.perf_counter() - started)
+def _ci(ci: tuple[float, float] | None) -> str:
+    return f"{ci[0]:.1f}-{ci[1]:.1f}" if ci else "n/a"
+
+
+# --- Tools ---------------------------------------------------------------------------
 
 
 @server.tool(title="Normalize drug name", annotations=READ_ONLY_REMOTE)
-def normalize_drug(name: DrugName) -> DrugNormalization:
+def normalize_drug(name: DrugName) -> ToolEnvelope[DrugNormalization]:
     """Map a brand, generic or misspelled drug name to its active ingredient(s) using RxNorm.
 
     Call this first: the other tools expect an ingredient name. A combination
-    product returns several ingredients. method="approximate" means the name was
-    guessed from a close spelling; confirm it with the user before relying on it.
-    method="not_found" means RxNorm has no match.
+    product returns several ingredients. data.method="approximate" means the
+    name was guessed from a close spelling; confirm it with the user before
+    relying on it. status="not_found" means RxNorm has no match.
     """
-    with _tool_call("normalize_drug", "RxNorm"):
-        return rxnorm_normalize(name)
+    tool = "normalize_drug"
+    with _calls(tool) as calls:
+        result = rxnorm_normalize(name)
+
+    if result.method == "not_found":
+        return _envelope(tool, {"name": name}, calls, data=result, status="not_found",
+                         summary=f"No RxNorm match for {name!r}.",
+                         warnings=["Check the spelling, or try the generic name."])
+    warnings = []
+    if result.method == "approximate":
+        warnings.append(f"Approximate match: {name!r} was read as {result.matched_name!r}. Confirm before relying on it.")
+    if len(result.ingredients) > 1:
+        warnings.append(f"Combination product with {len(result.ingredients)} ingredients; assess each one separately.")
+    return _envelope(tool, {"name": name}, calls, data=result, warnings=warnings,
+                     summary=f"{name} -> {', '.join(result.ingredients)} ({result.method} match, RxCUI {result.rxcui})")
 
 
 @server.tool(title="Resolve adverse event term", annotations=READ_ONLY_REMOTE)
-def resolve_adverse_event(event: EventName) -> EventTermResolution:
+def resolve_adverse_event(event: EventName) -> ToolEnvelope[EventTermResolution]:
     """Find the exact term FAERS uses for an adverse event, with related terms.
 
     FAERS stores MedDRA terms in upper case with ^ for apostrophes, for example
-    FOURNIER^S GANGRENE. If term is null, nothing matched exactly: choose one of
-    the candidates (most reported first) and pass it to faers_disproportionality.
+    FOURNIER^S GANGRENE. If status is "not_found", nothing matched exactly:
+    choose one of data.candidates (most reported first) and pass it to
+    faers_disproportionality.
     """
-    with _tool_call("resolve_adverse_event", "openFDA"):
-        return resolve_event_term(event)
+    tool = "resolve_adverse_event"
+    with _calls(tool) as calls:
+        result = resolve_event_term(event)
+
+    if result.term is None:
+        return _envelope(tool, {"event": event}, calls, data=result, status="not_found",
+                         summary=f"No exact FAERS term for {event!r}; {len(result.candidates)} related term(s) in data.candidates.",
+                         warnings=["Pick a candidate term, or try the MedDRA preferred term."])
+    return _envelope(tool, {"event": event}, calls, data=result,
+                     summary=f"{event} -> {result.term} ({result.reports:,} FAERS reports)")
 
 
 @server.tool(title="FAERS disproportionality", annotations=READ_ONLY_REMOTE)
@@ -156,37 +319,53 @@ def faers_disproportionality(
     date_from: Annotated[date | None, Field(description="Earliest FAERS receive date, YYYY-MM-DD")] = None,
     date_to: Annotated[date | None, Field(description="Latest FAERS receive date, YYYY-MM-DD")] = None,
     sex: Annotated[Literal["male", "female"] | None, Field(description="Restrict to one sex, for a subgroup check")] = None,
-) -> FaersDisproportionality:
+) -> ToolEnvelope[FaersDisproportionality]:
     """Count FAERS reports for a drug-event pair and compute PRR, ROR, 95% CIs and chi-square.
 
-    Returns the 2x2 table, the statistics and whether the Evans screening rule
-    is met (PRR >= 2, chi-square >= 4, at least 3 cases). A met rule is a reason
-    to look closer, not a conclusion: read the limitations, especially
+    data holds the 2x2 table, the statistics and whether the Evans screening
+    rule is met (PRR >= 2, chi-square >= 4, at least 3 cases). A met rule is a
+    reason to look closer, not a conclusion: read data.limitations, especially
     confounding by co-prescribed drugs. Run it again with sex or dates to check
     whether the result holds in subgroups.
     """
+    tool = "faers_disproportionality"
+    request = {"ingredient": ingredient, "event_term": event_term, "date_from": date_from, "date_to": date_to, "sex": sex}
     if date_from and date_to and date_from > date_to:
-        raise ToolError("date_from must be on or before date_to.")
-    with _tool_call("faers_disproportionality", "openFDA"):
+        raise EnvelopeError("invalid_input", "date_from must be on or before date_to.")
+    with _calls(tool) as calls:
         counts = get_faers_counts(ingredient, event_term, date_from=date_from, date_to=date_to, sex=sex)
-        return FaersDisproportionality(
-            evidence_id=counts.evidence_id,
-            counts=counts,
-            stats=stats_compute(counts.table),
-            limitations=FAERS_LIMITATIONS,
-        )
+        stats = stats_compute(counts.table)
+
+    result = FaersDisproportionality(
+        evidence_id=counts.evidence_id, counts=counts, stats=stats, limitations=FAERS_LIMITATIONS
+    )
+    label = f"{counts.substance} + {counts.event_term}" + (f" ({sex})" if sex else "")
+    if stats.ror is None:
+        summary = f"{label}: {counts.table.a} reports; ratios undefined."
+    else:
+        verdict = "screening rule met" if stats.meets_evans_criteria else "screening rule not met"
+        summary = f"{label}: {counts.table.a:,} reports, ROR {stats.ror:.1f} ({_ci(stats.ror_ci95)}), {verdict}"
+    return _envelope(tool, request, calls, data=result, summary=summary,
+                     evidence_ids=[counts.evidence_id], warnings=stats.notes)
 
 
 @server.tool(title="Compute disproportionality", annotations=READ_ONLY_LOCAL)
-def compute_disproportionality(a: Count, b: Count, c: Count, d: Count) -> DisproportionalityResult:
+def compute_disproportionality(a: Count, b: Count, c: Count, d: Count) -> ToolEnvelope[DisproportionalityResult]:
     """Compute PRR, ROR, 95% CIs and Yates chi-square for any 2x2 table of report counts.
 
     a = drug and event, b = drug with other events, c = event with other drugs,
     d = neither. Use faers_disproportionality for FAERS; use this for counts
     from another source. No network access.
     """
-    with _tool_call("compute_disproportionality", "statistics"):
-        return stats_compute(Table2x2(a=a, b=b, c=c, d=d))
+    tool = "compute_disproportionality"
+    with _calls(tool) as calls:
+        result = stats_compute(Table2x2(a=a, b=b, c=c, d=d))
+    if result.prr is None:
+        summary = "No cases (a = 0); ratios undefined."
+    else:
+        verdict = "screening rule met" if result.meets_evans_criteria else "screening rule not met"
+        summary = f"PRR {result.prr:.2f} ({_ci(result.prr_ci95)}), ROR {result.ror:.2f} ({_ci(result.ror_ci95)}), {verdict}"
+    return _envelope(tool, {"a": a, "b": b, "c": c, "d": d}, calls, data=result, summary=summary, warnings=result.notes)
 
 
 @server.tool(title="Check drug label for event", annotations=READ_ONLY_REMOTE)
@@ -195,17 +374,32 @@ def check_label_for_event(
     event: EventName,
     synonyms: Synonyms = [],
     brand: Annotated[str | None, Field(max_length=200, description="Brand name the user gave, to pick that label")] = None,
-) -> LabelEvidence:
+) -> ToolEnvelope[LabelEvidence]:
     """Check whether an event is already on the current FDA label, and in which sections.
 
     Searches the boxed warning, contraindications, warnings and precautions and
     adverse reactions, and returns a short snippet for each section that matches.
     Spelling variants (apostrophes, British spelling, hyphens) are handled.
-    "not_listed" only means none of the terms matched; try synonyms first.
+    data.status "not_listed" only means none of the terms matched; try synonyms first.
     """
-    with _tool_call("check_label_for_event", "openFDA label"):
+    tool = "check_label_for_event"
+    request = {"ingredient": ingredient, "event": event, "synonyms": synonyms, "brand": brand}
+    with _calls(tool) as calls:
         label = get_label(ingredient, brand=brand)
-        return find_event_in_label(label, event, synonyms=synonyms)
+        result = find_event_in_label(label, event, synonyms=synonyms)
+
+    if result.status == "label_not_found":
+        return _envelope(tool, request, calls, data=result, status="not_found",
+                         summary=f"No FDA label found for {ingredient}.",
+                         warnings=["Check the ingredient name with normalize_drug."])
+    where = f"{result.drug} label version {result.effective_time}"
+    if result.status == "listed":
+        sections = ", ".join(m.section for m in result.matches)
+        return _envelope(tool, request, calls, data=result, evidence_ids=[result.evidence_id],
+                         summary=f"{event} is listed on the {where} ({sections})")
+    return _envelope(tool, request, calls, data=result, evidence_ids=[result.evidence_id],
+                     summary=f"{event} was not found on the {where}",
+                     warnings=["No match for the terms searched. Try synonyms before concluding the event is unlabeled."])
 
 
 @server.tool(title="Search PubMed", annotations=READ_ONLY_REMOTE)
@@ -214,21 +408,27 @@ def search_literature(
     event: EventName,
     max_results: Annotated[int, Field(ge=1, le=20, description="How many papers to return")] = 10,
     abstract_chars: Annotated[int, Field(ge=0, le=4000, description="Trim each abstract to this length; 0 drops it")] = 1500,
-) -> LiteratureSearch:
+) -> ToolEnvelope[LiteratureSearch]:
     """Search PubMed for papers that mention both the drug and the event in the title or abstract.
 
-    Returns the most relevant papers with PMID, year, publication type (case
-    report, review, trial...) and abstract. Classify each paper yourself as
-    supporting, contradicting or irrelevant, and cite it by evidence_id.
+    data.papers lists the most relevant papers with PMID, year, publication
+    type (case report, review, trial...) and abstract. Classify each paper
+    yourself as supporting, contradicting or irrelevant, and cite it by evidence_id.
     """
-    with _tool_call("search_literature", "PubMed"):
+    tool = "search_literature"
+    request = {"ingredient": ingredient, "event": event, "max_results": max_results, "abstract_chars": abstract_chars}
+    with _calls(tool) as calls:
         query = build_query(ingredient, event)
         found = search_pubmed(query, max_results=max_results)
         papers = [
             p.model_copy(update={"abstract": _trim(p.abstract, abstract_chars)})
             for p in fetch_abstracts(found.pmids)
         ]
-        return LiteratureSearch(query=query, total_count=found.total_count, papers=papers)
+    result = LiteratureSearch(query=query, total_count=found.total_count, papers=papers)
+    warnings = [] if papers else ["No papers found. Absence of literature is weak evidence either way."]
+    return _envelope(tool, request, calls, data=result, warnings=warnings,
+                     evidence_ids=[p.evidence_id for p in papers],
+                     summary=f"{found.total_count} PubMed paper(s) for {ingredient} + {event}; returned {len(papers)}")
 
 
 def _trim(text: str, limit: int) -> str:
@@ -244,15 +444,27 @@ def search_clinical_trials(
     condition: Annotated[str | None, Field(max_length=200, description="Optional disease or condition filter")] = None,
     with_results_only: Annotated[bool, Field(description="Only trials that posted results")] = True,
     max_results: Annotated[int, Field(ge=1, le=50, description="How many trials to return")] = 10,
-) -> TrialSearch:
+) -> ToolEnvelope[TrialSearch]:
     """Find ClinicalTrials.gov studies of a drug, largest enrollment first.
 
     Only trials with posted results have adverse event tables, so
     with_results_only defaults to true. Pass a trial's nct_id to
     get_trial_adverse_events for its per-arm event counts.
     """
-    with _tool_call("search_clinical_trials", "ClinicalTrials.gov"):
-        return search_trials(ingredient, condition=condition, with_results_only=with_results_only, max_results=max_results)
+    tool = "search_clinical_trials"
+    request = {"ingredient": ingredient, "condition": condition, "with_results_only": with_results_only,
+               "max_results": max_results}
+    with _calls(tool) as calls:
+        result = search_trials(ingredient, condition=condition, with_results_only=with_results_only,
+                               max_results=max_results)
+    kind = "trial(s) with posted results" if with_results_only else "trial(s)"
+    summary = f"{result.total_count} {kind} for {ingredient}; returned {len(result.trials)}"
+    if result.trials:
+        top = result.trials[0]
+        summary += f", largest {top.nct_id} (n={top.enrollment})"
+    return _envelope(tool, request, calls, data=result, summary=summary,
+                     evidence_ids=[t.evidence_id for t in result.trials],
+                     warnings=[] if result.trials else ["No trials found."])
 
 
 @server.tool(title="Trial adverse events by arm", annotations=READ_ONLY_REMOTE)
@@ -262,19 +474,43 @@ def get_trial_adverse_events(
         list[Annotated[str, Field(min_length=1, max_length=200)]],
         Field(min_length=1, max_length=10, description="Event names and synonyms to look for"),
     ],
-) -> TrialAdverseEvents:
+) -> ToolEnvelope[TrialAdverseEvents]:
     """Get per-arm counts (drug vs comparator) for adverse events in one trial's posted results.
 
     Unlike FAERS, trials give a comparator arm and the number at risk. Matching
     handles British MedDRA spelling ("Necrotising"). A term missing from the
     results is not a zero: non-serious events appear only above
-    other_events_threshold_pct, and trials are often too small for rare events.
+    data.other_events_threshold_pct, and trials are often too small for rare events.
     """
-    with _tool_call("get_trial_adverse_events", "ClinicalTrials.gov"):
+    tool = "get_trial_adverse_events"
+    request = {"nct_id": nct_id, "terms": terms}
+    with _calls(tool) as calls:
         result = trials_adverse_events(nct_id, terms=terms)
+
     if result is None:
-        raise ToolError(f"{nct_id.upper()} was not found on ClinicalTrials.gov. Check the ID with search_clinical_trials.")
-    return result
+        return _envelope(tool, request, calls, data=None, status="not_found",
+                         summary=f"{nct_id.upper()} was not found on ClinicalTrials.gov.",
+                         warnings=["Check the ID with search_clinical_trials."])
+    if not result.has_results:
+        return _envelope(tool, request, calls, data=result, evidence_ids=[result.evidence_id],
+                         summary=f"{result.nct_id} has no posted results.",
+                         warnings=["Without posted results there are no adverse event tables."])
+    if not result.matches:
+        threshold = result.other_events_threshold_pct
+        return _envelope(tool, request, calls, data=result, evidence_ids=[result.evidence_id],
+                         summary=f"{result.nct_id}: none of the terms among {result.total_event_terms} reported event rows",
+                         warnings=[f"A missing term is not a zero: non-serious events are listed only above "
+                                   f"{threshold if threshold is not None else 'a frequency threshold'}%, and rare "
+                                   "events may not occur in a trial of this size."])
+    rows = "; ".join(
+        f"{m.term} ({m.seriousness}): " + ", ".join(f"{a.arm} {a.affected}/{a.at_risk}" for a in m.arms)
+        for m in result.matches
+    )
+    return _envelope(tool, request, calls, data=result, evidence_ids=[result.evidence_id],
+                     summary=f"{result.nct_id}: {rows}")
+
+
+# --- Resource and prompt ----------------------------------------------------------------
 
 
 @server.resource(
@@ -300,10 +536,13 @@ Use the pv-signal tools in this order:
    sex="female" to see whether the result holds in both.
 3. get_trial_adverse_events for up to three of the largest trials with results.
 
+Each tool returns the same envelope: check status, read summary and warnings,
+and take numbers from data.
+
 Then write:
 - Classification: known_signal, possible_new_signal, no_signal or insufficient_evidence.
 - Evidence: one line per source with its key numbers and evidence_id.
-- Limitations: from the tool results and the pv://methodology resource.
+- Limitations: from the tool warnings, data.limitations and the pv://methodology resource.
 - Recommended next step for a human safety reviewer.
 
 Rules: cite an evidence_id for every factual claim; use only numbers the tools

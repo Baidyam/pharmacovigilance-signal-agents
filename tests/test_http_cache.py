@@ -97,6 +97,30 @@ def test_client_error_raises(make_client):
         client.get_json("ns", URL, {})
 
 
+def test_record_calls_reports_network_then_cache(make_client):
+    from pv_agents.http import record_calls
+
+    body = {"meta": {"last_updated": "2026-11-27"}, "results": []}
+    client = make_client(lambda r: httpx.Response(200, json=body))
+    with record_calls() as first:
+        client.get_json("ns", URL, {"q": "x"})
+    with record_calls() as second:
+        client.get_json("ns", URL, {"q": "x"})
+    assert [c.from_cache for c in first] == [False]
+    assert [c.from_cache for c in second] == [True]
+    # A cached answer keeps the time it was originally fetched
+    assert second[0].fetched_at == first[0].fetched_at
+    assert second[0].data_as_of == "2026-11-27"
+    assert first[0].host == "api.example.org"
+
+
+def test_nothing_is_recorded_outside_record_calls(make_client):
+    from pv_agents.http import _recorder
+
+    make_client(lambda r: httpx.Response(200, json={})).get_json("ns", URL, {})
+    assert _recorder.get() is None
+
+
 def test_expired_entries_are_ignored(tmp_path):
     cache = ResponseCache(tmp_path / "c.sqlite", ttl_days=0)
     cache.set("k", "ns", {"v": 1})

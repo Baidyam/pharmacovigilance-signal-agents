@@ -1,13 +1,15 @@
 """Start the MCP server as a subprocess over stdio, like Claude Desktop does,
 and call every tool on real data.
 
+Every tool answers with the same envelope, so one function, ``show``, reads
+all of them, including the deliberate failures at the end.
+
     python scripts/mcp_smoke.py
 """
 
 from __future__ import annotations
 
 import sys
-import time
 
 import anyio
 from mcp.client import Client
@@ -16,57 +18,48 @@ from mcp.client.stdio import StdioServerParameters
 SERVER = StdioServerParameters(command=sys.executable, args=["-m", "pv_agents.mcp_server", "--log-level", "WARNING"])
 
 
-async def run(client: Client, name: str, args: dict) -> dict:
-    started = time.perf_counter()
-    result = await client.call_tool(name, args)
-    elapsed = time.perf_counter() - started
-    if result.is_error:
-        print(f"  {name:<27} ERROR {result.content[0].text}")
-        return {}
-    print(f"  {name:<27} ok    {elapsed:5.2f}s")
-    return result.structured_content
+def show(envelope: dict) -> dict:
+    """The only code needed to read any tool's result."""
+    p = envelope["provenance"]
+    origin = "cache" if p["from_cache"] else f"{p['network_calls']} API call(s)"
+    as_of = f", data as of {p['data_as_of']}" if p["data_as_of"] else ""
+    print(f"\n[{envelope['status'].upper():9}] {envelope['tool']}")
+    print(f"  {envelope['summary']}")
+    print(f"  source: {p['source']} ({origin}{as_of})")
+    if envelope["evidence_ids"]:
+        print(f"  cite:   {', '.join(envelope['evidence_ids'][:5])}")
+    for warning in envelope["warnings"]:
+        print(f"  warn:   {warning}")
+    if envelope["error"]:
+        e = envelope["error"]
+        print(f"  error:  {e['code']} (retryable: {e['retryable']}): {e['message']}")
+    return envelope["data"] or {}
 
 
 async def main() -> int:
     async with Client(SERVER) as client:
         info = client.server_info
-        print(f"Connected to {info.name} {info.version} over stdio")
         tools = (await client.list_tools()).tools
-        print(f"{len(tools)} tools: {', '.join(t.name for t in tools)}\n")
+        print(f"Connected to {info.name} {info.version} over stdio; {len(tools)} tools")
 
-        drug = await run(client, "normalize_drug", {"name": "Farxiga"})
+        async def call(name: str, args: dict) -> dict:
+            return show((await client.call_tool(name, args)).structured_content)
+
+        drug = await call("normalize_drug", {"name": "Farxiga"})
         ingredient = drug["ingredients"][0]
-        event = await run(client, "resolve_adverse_event", {"event": "Fournier's gangrene"})
-        faers = await run(client, "faers_disproportionality", {"ingredient": ingredient, "event_term": event["term"]})
-        stats = await run(client, "compute_disproportionality", faers["counts"]["table"])
-        label = await run(client, "check_label_for_event", {
-            "ingredient": ingredient, "event": "Fournier's gangrene", "brand": "Farxiga",
-            "synonyms": ["necrotizing fasciitis"],
-        })
-        papers = await run(client, "search_literature", {"ingredient": ingredient, "event": "Fournier's gangrene", "max_results": 3})
-        trials = await run(client, "search_clinical_trials", {"ingredient": ingredient, "max_results": 3})
-        trial_ae = await run(client, "get_trial_adverse_events", {
-            "nct_id": "NCT01730534", "terms": ["Fournier's gangrene", "necrotizing fasciitis"],
-        })
-        bad = await client.call_tool("get_trial_adverse_events", {"nct_id": "NCT99999999", "terms": ["rash"]})
+        event = await call("resolve_adverse_event", {"event": "Fournier's gangrene"})
+        faers = await call("faers_disproportionality", {"ingredient": ingredient, "event_term": event["term"]})
+        await call("compute_disproportionality", faers["counts"]["table"])
+        await call("check_label_for_event", {"ingredient": ingredient, "event": "Fournier's gangrene", "brand": "Farxiga"})
+        await call("search_literature", {"ingredient": ingredient, "event": "Fournier's gangrene", "max_results": 3})
+        await call("search_clinical_trials", {"ingredient": ingredient, "max_results": 3})
+        await call("get_trial_adverse_events", {"nct_id": "NCT01730534", "terms": ["Fournier's gangrene", "necrotizing fasciitis"]})
 
-        s = faers["stats"]
-        print(f"\n{ingredient} + {event['term']}  [{faers['evidence_id']}]")
-        print(f"  a={faers['counts']['table']['a']:,}  ROR {s['ror']:.1f} ({s['ror_ci95'][0]:.1f} to {s['ror_ci95'][1]:.1f})"
-              f"  Evans met: {s['meets_evans_criteria']}  (recomputed ROR {stats['ror']:.1f})")
-        print(f"  label: {label['status']} in {[m['section'] for m in label['matches']]}  [{label['evidence_id']}]")
-        print(f"  PubMed: {papers['total_count']} papers, top: {[p['evidence_id'] for p in papers['papers']]}")
-        print(f"  trials with results: {trials['total_count']}, largest: "
-              f"{[(t['nct_id'], t['enrollment']) for t in trials['trials']]}")
-        for row in trial_ae["matches"]:
-            arms = ", ".join(f"{a['arm']} {a['affected']}/{a['at_risk']}" for a in row["arms"])
-            print(f"  {trial_ae['nct_id']} {row['term']} ({row['seriousness']}): {arms}")
-        print(f"  unknown trial -> error: {bad.content[0].text!r}")
-
-        resource = await client.read_resource("pv://methodology")
-        prompt = await client.get_prompt("assess_signal", {"drug": "Farxiga", "event": "Fournier's gangrene"})
-        print(f"\nresource pv://methodology: {len(resource.contents[0].text):,} chars")
-        print(f"prompt assess_signal: {len(prompt.messages[0].content.text):,} chars")
+        print("\n--- The same reader handles every kind of failure ---")
+        await call("get_trial_adverse_events", {"nct_id": "NCT99999999", "terms": ["rash"]})   # not found
+        await call("get_trial_adverse_events", {"nct_id": "NCT123", "terms": ["rash"]})        # bad input
+        await call("compute_disproportionality", {"a": -1, "b": 1, "c": 1, "d": 1})            # bad input
+        await call("no_such_tool", {})                                                         # unknown tool
     return 0
 
 

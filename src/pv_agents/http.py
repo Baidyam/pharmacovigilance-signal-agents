@@ -2,6 +2,9 @@
 
 API keys are passed as ``secret_params``. They are sent with the request but
 never become part of the cache key and are never logged.
+
+Inside ``record_calls()``, every response served (from the network or the
+cache) is recorded, so callers can report where and when their data came from.
 """
 
 from __future__ import annotations
@@ -9,6 +12,11 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlparse
 
@@ -30,6 +38,40 @@ _NOT_FOUND = {"__not_found__": True}
 
 class ApiError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True)
+class CallRecord:
+    """One response served to a tool."""
+
+    host: str
+    from_cache: bool
+    fetched_at: datetime  # when the response was originally fetched from the API
+    data_as_of: str | None  # the source's own "last updated" date, when it reports one
+
+
+_recorder: ContextVar[list[CallRecord] | None] = ContextVar("pv_http_calls", default=None)
+
+
+@contextmanager
+def record_calls() -> Iterator[list[CallRecord]]:
+    """Collect a CallRecord for every response served inside this block."""
+    calls: list[CallRecord] = []
+    token = _recorder.set(calls)
+    try:
+        yield calls
+    finally:
+        _recorder.reset(token)
+
+
+def _record(host: str, from_cache: bool, fetched_at: float, value: Any) -> None:
+    calls = _recorder.get()
+    if calls is None:
+        return
+    # openFDA reports its last refresh in meta.last_updated; the others do not
+    meta = value.get("meta") if isinstance(value, dict) else None
+    as_of = meta.get("last_updated") if isinstance(meta, dict) else None
+    calls.append(CallRecord(host, from_cache, datetime.fromtimestamp(fetched_at, UTC), as_of))
 
 
 class HttpClient:
@@ -87,14 +129,18 @@ class HttpClient:
         not_found_ok: bool,
     ) -> Any:
         key = make_key(f"{namespace}:{kind}", url, params)
+        host = urlparse(url).netloc
         if self.cache is not None:
-            cached = self.cache.get(key)
-            if cached is not None:
-                return None if cached == _NOT_FOUND else cached
+            entry = self.cache.get_entry(key)
+            if entry is not None:
+                stored_at, cached = entry
+                value = None if cached == _NOT_FOUND else cached
+                _record(host, True, stored_at, value)
+                return value
 
         sent = {**params, **{k: v for k, v in (secret_params or {}).items() if v}}
         response = self._fetch(url, sent, min_interval)
-        host = urlparse(url).netloc
+        fetched_at = time.time()
 
         if response.status_code == 404 and not_found_ok:
             value = None
@@ -104,7 +150,8 @@ class HttpClient:
             value = response.json() if kind == "json" else response.text
 
         if self.cache is not None:
-            self.cache.set(key, namespace, _NOT_FOUND if value is None else value)
+            self.cache.set(key, namespace, _NOT_FOUND if value is None else value, stored_at=fetched_at)
+        _record(host, False, fetched_at, value)
         log.debug("fetched %s %s", host, urlparse(url).path)
         return value
 
