@@ -245,7 +245,7 @@ Retrieved November 2026. Counts change as the sources grow.
 | Farxiga + Fournier's gangrene | known signal | Checked confounding (signal held), found the event in Warnings and Precautions, classified 11 papers, compared 3 trials | $0.011 to $0.014 |
 | atorvastatin + Fournier's gangrene | no signal | Found SGLT2 inhibitors on most reports; excluding them dropped the ROR to 0.7 | $0.010 |
 
-Runs vary in detail (which drugs the FAERS Analyst chooses to exclude, for example), but the classifications have been stable.
+Runs vary in detail (which drugs the FAERS Analyst chooses to exclude, for example). See the evaluation below for results over 28 pairs.
 
 **Sources that disagree.** In the three largest dapagliflozin trials with results, the event was no more common on the drug than on placebo:
 
@@ -257,6 +257,62 @@ Runs vary in detail (which drugs the FAERS Analyst chooses to exclude, for examp
 
 The event is too rare for trials of this size to detect, and FAERS reporting may have been stimulated by the 2018 FDA warning. Weighing evidence like this is the critic agent's job.
 
+## Evaluation
+
+**Reference set** (`evals/cases.json`): 28 drug-event pairs with known answers.
+
+| Category | Cases | Example | Expected |
+|---|---|---|---|
+| Known signals | 12 | dapagliflozin + Fournier's gangrene | known_signal |
+| Confounded controls | 3 | atorvastatin + Fournier's gangrene | no_signal |
+| Negative controls | 10 | levothyroxine + Stevens-Johnson syndrome | no_signal |
+| Possible new signals | 3 | semaglutide + optic ischaemic neuropathy (on the EU label since 2025, not the US label) | possible_new_signal |
+
+Label status was read from the current FDA label and checked against the snippet. Where a careful reviewer could reasonably answer differently (thin data, mixed literature), `acceptable` also allows `insufficient_evidence`.
+
+**Systems compared**, all on Claude Haiku 5.5 with the same tools, normalization, classification rules and citation check:
+
+- **Single agent**: one agent with every tool
+- **Multi-agent**: four specialists in parallel, then the writer
+- **Multi-agent + critic**: the same, plus the critic with up to 2 revisions
+
+### Results
+
+Run `20261204-173622` (after the fixes below), 84 runs, $1.20 in total:
+
+| Measure | Single agent | Multi-agent | Multi-agent + critic |
+|---|---|---|---|
+| **Classification correct** | 79% (22/28) | **96% (27/28)** | **96% (27/28)** |
+| Exactly the expected class | 79% | **89%** | 68% |
+| Known signals | 83% (10/12) | 100% | 100% |
+| Confounded controls | 67% (2/3) | 100% | 100% |
+| Negative controls | 80% (8/10) | 100% | 90% |
+| Possible new signals | 67% (2/3) | 67% | 100% |
+| Label status correct | 79% | 89% | 86% |
+| Runs with no valid answer | 5 | 0 | 0 |
+| Cost per case | $0.013 | **$0.011** | $0.019 |
+| Time per case | 22 s | 18 s | 40 s |
+
+### What the evaluation found, and what changed
+
+The first run (`20261204-165146`) scored, on the 25 cases all three systems completed, 72% (single), 76% (multi) and 80% (critic). Its misses showed three failure modes:
+
+1. **Confounding by indication.** metformin + Fournier's gangrene stayed disproportionate (ROR 6.6) even with every SGLT2 inhibitor left out: diabetes itself is a risk factor. The FAERS Analyst now compares against an **active comparator** (another drug for the same disease) when the disease could explain the event, and leaves out whole drug classes, not single members.
+2. **A loose definition.** "possible new signal" allowed mixed literature alone, so pairs that did not meet the FAERS screening rule (semaglutide + suicidal ideation, ciprofloxacin + retinal detachment) were flagged. Code now requires FAERS support that survives both confounding checks, consistent literature, or more events on the drug in trials.
+3. **A critic that never approved.** See the critic section above.
+
+The single agent and the critic got the same rule changes in their instructions, so the comparison still measures the design.
+
+### Reading the results honestly
+
+- **The specialists matter most.** Multi-agent beat the single agent by 17 points. The single agent's main weakness: it must write the whole report in one structured answer with all the evidence in its context, and in 5 of 28 cases it never produced a valid one (fields missing or malformed after 16 tries). Each specialist writes a small, checkable answer instead.
+- **The critic did not raise accuracy here.** It made the writer more cautious (more `insufficient_evidence`, which is why exact matches fall to 68%), caught the possible new signal the plain multi-agent missed, and cost 70% more and twice the time. Its value is review quality rather than the label, which this score does not fully measure.
+- **The fixes were designed on these same 28 cases**, so the "after" numbers are optimistic. A fresh, held-out set is the proper test.
+- **28 cases is small.** One case is 3.6 points.
+- **Remaining misses**: levetiracetam + rhabdomyolysis was called a known signal because the Label Agent, finding no "rhabdomyolysis" on the label, widened its search to "myalgia" and "muscle weakness". Broader terms are not the same event. Levothyroxine + Stevens-Johnson syndrome got `insufficient_evidence` from the critic version (expected `no_signal`).
+
+Results, per-run rows and the scored summary are in `evals/results/<run>/`. Traces are in `runs/` (git-ignored).
+
 ## Known limitations
 
 - **No deduplication.** openFDA counts reports, and one case can appear more than once.
@@ -265,6 +321,8 @@ The event is too rare for trials of this size to detect, and FAERS reporting may
 - **Harmonized reports only.** Drugs are found through openFDA's `substance_name`, which only exists on reports openFDA could link to a product.
 - **Trial reporting thresholds.** Non-serious trial events are listed only above a frequency threshold (often 5%), so a missing term is not a zero.
 - FAERS shows reporting disproportionality, not incidence or causation.
+- **Model judgment varies.** The same input can lead to different tool choices between runs; classifications are mostly stable, but not always.
+- **Synonyms can be too broad.** An agent looking for an event on the label may accept a related but different term.
 
 ## Layout
 
