@@ -45,7 +45,8 @@ def _label(f: dict[str, Any]) -> list[str]:
 def _literature(f: dict[str, Any]) -> list[str]:
     types = ", ".join(f"{n} {t.replace('_', ' ')}" for t, n in sorted(f["by_type"].items(), key=lambda x: -x[1]))
     years = f" ({f['years'][0]}-{f['years'][-1]})" if f["years"] else ""
-    return [f"**Literature**: {f['relevant']} relevant of {f['papers_assessed']} papers read{years}"
+    return [f"**Literature**: {f['relevant']} relevant of {f['papers_assessed']} papers read "
+            f"({f.get('pubmed_matches', 0)} PubMed matches){years}"
             + (f": {types}" if types else "") + f". Overall: {f['overall'].replace('_', ' ')}."]
 
 

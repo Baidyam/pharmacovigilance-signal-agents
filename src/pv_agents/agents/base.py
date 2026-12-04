@@ -82,10 +82,12 @@ class EvidenceStore:
 
     def __init__(self) -> None:
         self.items: dict[str, list[Evidence]] = {}
+        self.results: list[tuple[str, dict[str, Any], Any]] = []  # (tool, request, data) of every result
 
     def add(self, envelope: ToolEnvelope[Any]) -> None:
         if envelope.status == "error":
             return
+        self.results.append((envelope.tool, envelope.request, envelope.data))
         data = envelope.data if isinstance(envelope.data, dict) else {}
         papers = {p.get("evidence_id"): p for p in data.get("papers", []) if isinstance(p, dict)}
         trials = {t.get("evidence_id"): t for t in data.get("trials", []) if isinstance(t, dict)}
@@ -99,6 +101,7 @@ class EvidenceStore:
     def merge(self, other: EvidenceStore) -> None:
         for eid, records in other.items.items():
             self.items.setdefault(eid, []).extend(records)
+        self.results.extend(other.results)
 
     def __contains__(self, eid: object) -> bool:
         return eid in self.items

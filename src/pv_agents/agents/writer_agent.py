@@ -50,8 +50,15 @@ Weighing:
   not rule a rare event out.
 - Case reports show that the event occurs with the drug, not how often.
 - If a source failed (listed under errors), say the assessment is incomplete.
+- The Literature Agent reads the most relevant 10 or so papers by design;
+  facts.literature.pubmed_matches is how many PubMed found in all. Reading the
+  top papers is not an incomplete search.
+- A claim that something was NOT found cites the result that showed it: the
+  label for "not on the label", the trial for "not reported in this trial".
+  If no evidence ID covers it, put it under limitations instead of claims.
 
-Claims: short factual statements. Copy numbers exactly from "facts". Cite the
+Claims: short factual statements. Copy numbers exactly as they appear in "facts"
+(already rounded for reporting). Cite the
 evidence_ids each claim relies on, only from "valid_evidence_ids".
 """
 

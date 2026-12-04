@@ -10,8 +10,8 @@ The tools are also published as an **MCP server**, so Claude Desktop, Claude Cod
 |---|---|---|
 | Day 1 | Tools and data layer: RxNorm, FAERS, label, PubMed, statistics, cache | Done |
 | MCP | ClinicalTrials.gov tool; all tools served over MCP (stdio and HTTP) | Done |
-| Day 2 | Specialist agents and LangGraph orchestrator | Next |
-| Day 3 | Critic, revision loop, evaluation set and scoring | |
+| Day 2 | Specialist agents, report writer, LangGraph orchestrator, trace and cost limit | Done |
+| Day 3 | Critic, revision loop, evaluation set and scoring | Next |
 | Day 4 | Streamlit UI, results write-up | |
 
 ## Design rules
@@ -54,6 +54,18 @@ Run the live tests against the real APIs, including the MCP server over stdio:
 
 ```bash
 python -m pytest -m live
+```
+
+Assess one drug-event pair with the agents (needs `OPENROUTER_API_KEY` in `.env`; about 1 to 2 cents a run):
+
+```bash
+pv-assess "Farxiga" "Fournier's gangrene" --synonym "necrotizing fasciitis"
+```
+
+Run the paid end-to-end test (about 1 cent):
+
+```bash
+python -m pytest -m llm
 ```
 
 Run every tool for one drug-event pair, with no model involved:
@@ -114,7 +126,8 @@ Errors are envelopes too, sent with MCP's `isError` flag. That includes inputs t
 |---|---|
 | `normalize_drug` | Ingredient(s) for a brand, generic or misspelled name, and how confident the match is |
 | `resolve_adverse_event` | The exact FAERS term (`FOURNIER^S GANGRENE`) and related terms |
-| `faers_disproportionality` | 2x2 table, PRR, ROR, 95% CIs, chi-square, Evans screening, limitations |
+| `faers_disproportionality` | 2x2 table, PRR, ROR, 95% CIs, chi-square, Evans screening, limitations; optionally leaving out reports with given drugs |
+| `faers_co_reported_drugs` | Other drugs most often on the reports with this drug and event, with their share |
 | `compute_disproportionality` | The same statistics for any 2x2 table (no network) |
 | `check_label_for_event` | Listed or not, which sections, a snippet per section, label version |
 | `search_literature` | PubMed papers with PMID, year, type and trimmed abstract |
@@ -166,6 +179,35 @@ claude mcp add pv-signal -- C:\Users\<you>\.venvs\pv-multi-agent\Scripts\pv-mcp.
 
 The server reads `.env` from the project folder. If a client cannot find it, set `PV_ENV_FILE` to its full path in the client's `env` settings.
 
+## Agents
+
+```
+START -> normalize --(drug or event not found)--> END
+             |
+             +--> FAERS Analyst ----+
+             +--> Label Agent ------+--> Report Writer --> END
+             +--> Literature Agent -+
+             +--> Trials Agent -----+
+```
+
+**Who decides what.** The flow between agents is fixed in code (a LangGraph graph): every assessment needs all four sources, the same process must run every time, and the specialists do not depend on each other, so they run in parallel. Inside each step, the model decides which tools to call and what the results mean.
+
+| Agent | Tools (through MCP) | What the model judges | What code checks |
+|---|---|---|---|
+| FAERS Analyst | `faers_disproportionality`, `faers_co_reported_drugs` | Which co-reported drugs to test; whether confounding explains the signal | If the screening rule is met, confounding must be checked before the answer is accepted |
+| Label Agent | `check_label_for_event` | Synonyms to try; how prominently the label covers the event | Cannot claim "listed" unless a tool result shows a match |
+| Literature Agent | `search_literature` | Study type, relevance and direction of each paper | Every paper returned must be classified |
+| Trials Agent | `search_clinical_trials`, `get_trial_adverse_events` | Which trials to open; drug vs comparator arm; whether counts can say anything | A trial can only be compared after its adverse events were fetched |
+| Report Writer | none | Classification and cited claims, weighing the sources | Classification rules (an event on the label cannot be a new signal); every citation exists |
+
+**How an agent runs** (`agents/base.py`). The model must call a tool on every turn, so it cannot end with free text. Its final answer is a call to `submit_finding`, whose arguments must match a Pydantic type. Code then checks the answer: every cited `evidence_id` was really returned by a tool in that conversation, plus the agent's own rules. A rejected answer goes back to the model with the reasons. Turns and tool calls are capped per agent.
+
+**Numbers never come from the model.** The report's evidence section is filled by code from the tool results (`facts`). The model writes judgments and wording.
+
+**Trace and cost.** Every model call and tool call is logged with timing, tokens and the cost OpenRouter reports. A run stops calling models once it passes `PV_MAX_COST_USD` (default $0.10). Each run saves a Markdown report, a JSON record and a JSON Lines trace in `runs/` (git-ignored).
+
+**Models.** One OpenRouter key; the model per role is a setting (`MODEL_DEFAULT`, `MODEL_SPECIALIST`, `MODEL_WRITER`, `MODEL_CRITIC`). Default: `anthropic/claude-haiku-5.5`.
+
 ## Results so far
 
 Retrieved November 2026. Counts change as the sources grow.
@@ -175,7 +217,23 @@ Retrieved November 2026. Counts change as the sources grow.
 | dapagliflozin + Fournier's gangrene | 491 | 81.4 (73.7 to 89.8) | met | listed (Warnings) | 18 papers |
 | atorvastatin + Fournier's gangrene | 88 | 3.0 (2.4 to 3.7) | met | not listed | 0 papers |
 
-**Confounding.** The atorvastatin row is a negative control, and it still meets the screening rule. The likely cause is co-prescription: statins are common in the diabetic patients who take SGLT2 inhibitors, and openFDA counts every drug on a report, not only the suspect one.
+**Confounding.** The atorvastatin row is a negative control, and it still meets the screening rule. The likely cause is co-prescription: statins are common in the diabetic patients who take SGLT2 inhibitors, and openFDA counts every drug on a report, not only the suspect one. `faers_co_reported_drugs` shows empagliflozin on 66% of the atorvastatin reports, and leaving out reports with any SGLT2 inhibitor removes the signal:
+
+| | Reports | ROR (95% CI) | Screening rule |
+|---|---|---|---|
+| atorvastatin, all reports | 88 | 3.0 (2.4 to 3.7) | met |
+| atorvastatin, SGLT2 inhibitor reports left out | 6 | 0.9 (0.4 to 2.1) | not met |
+| dapagliflozin, all reports | 491 | 81.4 (73.7 to 89.9) | met |
+| dapagliflozin, metformin reports left out | 287 | 77.8 (68.6 to 88.2) | met |
+
+**Agent runs** (Claude Haiku 5.5, December 2026):
+
+| Input | Classification | What the agents did | Cost |
+|---|---|---|---|
+| Farxiga + Fournier's gangrene | known signal | Checked confounding (signal held), found the event in Warnings and Precautions, classified 11 papers, compared 3 trials | $0.011 to $0.014 |
+| atorvastatin + Fournier's gangrene | no signal | Found SGLT2 inhibitors on most reports; excluding them dropped the ROR to 0.7 | $0.010 |
+
+Runs vary in detail (which drugs the FAERS Analyst chooses to exclude, for example), but the classifications have been stable.
 
 **Sources that disagree.** In the three largest dapagliflozin trials with results, the event was no more common on the drug than on placebo:
 
@@ -206,6 +264,16 @@ src/pv_agents/
   http.py           shared client: caching, rate limits, retries, key handling
   mcp_server.py     MCP server: standard envelope, tools, methodology resource, assess_signal prompt
   methodology.md    served as pv://methodology
+  llm.py            chat model per agent role, through OpenRouter
+  cli.py            pv-assess command
+  agents/
+    toolbox.py      MCP client the agents share; the one envelope reader
+    base.py         agent loop, answer checks, evidence store
+    faers_agent.py  label_agent.py  literature_agent.py  trials_agent.py
+    writer_agent.py report writer with classification rules
+    graph.py        LangGraph orchestrator: normalize, parallel specialists, writer
+    trace.py        trace log, cost and tool-call limits
+    report.py       Markdown and JSON output
   tools/
     stats.py        PRR, ROR, confidence intervals, Yates chi-square
     faers.py        openFDA event counts and term resolution
@@ -217,5 +285,6 @@ src/pv_agents/
 scripts/
   demo_tools.py     every tool for one pair, no model
   mcp_smoke.py      every tool through the MCP server over stdio
-tests/              offline unit tests; test_live.py hits the real APIs
+tests/              offline unit tests (agents use a scripted model); test_live.py hits the real
+                    APIs; test_llm.py runs the agents with a real model
 ```

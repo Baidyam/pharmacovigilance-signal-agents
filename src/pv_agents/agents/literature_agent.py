@@ -71,7 +71,7 @@ class LiteratureAgent(Agent[LiteratureFinding]):
         return problems
 
     def facts(self, finding: LiteratureFinding, evidence: EvidenceStore) -> dict[str, Any]:
-        searches = [r for rs in evidence.items.values() for r in rs if r.tool == "search_literature"]
+        searches = [(req, data) for tool, req, data in evidence.results if tool == "search_literature"]
         relevant = [p for p in finding.papers if p.relevance != "not_relevant"]
         return {
             "papers_assessed": len(finding.papers),
@@ -80,6 +80,8 @@ class LiteratureAgent(Agent[LiteratureFinding]):
             "by_direction": dict(Counter(p.direction for p in relevant)),
             "years": sorted({evidence.latest(p.evidence_id).data.get("year")  # type: ignore[union-attr]
                              for p in relevant if evidence.latest(p.evidence_id)} - {None}),
-            "searches": len({r.summary for r in searches}),
+            "searches": len(searches),
+            # PubMed matches in all; the agent reads only the top ones, by design
+            "pubmed_matches": max((data["total_count"] for _, data in searches), default=0),
             "overall": finding.overall,
         }

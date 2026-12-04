@@ -14,6 +14,13 @@ from pydantic import BaseModel, Field
 from pv_agents.agents.base import Agent, Case, EvidenceStore
 
 
+def _r(value: Any) -> Any:
+    """Round for the report: the full values stay in the evidence store."""
+    if isinstance(value, (list, tuple)):
+        return [round(v, 1) for v in value]
+    return round(value, 1) if isinstance(value, float) else value
+
+
 class FaersFinding(BaseModel):
     main_evidence_id: str = Field(
         description="evidence_id of faers_disproportionality for the drug and event with no exclusions, sex or dates"
@@ -85,8 +92,8 @@ class FaersAgent(Agent[FaersFinding]):
             data = evidence.latest(eid).data  # type: ignore[union-attr]
             s, c = data["stats"], data["counts"]
             return {"evidence_id": eid, "reports": c["table"]["a"], "drug_reports": c["drug_reports"],
-                    "excluded_drugs": c["excluded_drugs"], "prr": s["prr"], "ror": s["ror"],
-                    "ror_ci95": s["ror_ci95"], "meets_screening_rule": s["meets_evans_criteria"]}
+                    "excluded_drugs": c["excluded_drugs"], "prr": _r(s["prr"]), "ror": _r(s["ror"]),
+                    "ror_ci95": _r(s["ror_ci95"]), "meets_screening_rule": s["meets_evans_criteria"]}
 
         adjusted = [stats_of(e) for e in finding.confounding_evidence_ids
                     if e in evidence and evidence.latest(e).tool == "faers_disproportionality"]  # type: ignore[union-attr]
@@ -97,7 +104,7 @@ class FaersAgent(Agent[FaersFinding]):
             "main": stats_of(finding.main_evidence_id),
             "data_as_of": main.data_as_of if main else None,
             "adjusted": adjusted,
-            "top_co_reported": [(d["name"], d["share"]) for d in (co or {}).get("drugs", [])[:5]],
+            "top_co_reported": [(d["name"], round(d["share"], 2)) for d in (co or {}).get("drugs", [])[:5]],
             "confounding": finding.confounding,
             "suspected_confounders": finding.suspected_confounders,
         }
