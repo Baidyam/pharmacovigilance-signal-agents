@@ -63,10 +63,12 @@ For the draft as a whole:
   reviewer's next step is left out. Not every trial or paper needs a claim.
 
 The classification rules, applied in this order:
-1. If the FAERS Analyst found confounding likely, and leaving out the
-   co-reported drug removed the disproportionality, FAERS does not support an
-   association even though the crude screening rule is met. no_signal (or
-   insufficient_evidence) is then correct unless literature or trials support it.
+1. If the FAERS Analyst found confounding likely (by co-reported drugs, or by
+   indication when an active comparator shows a similar ROR), FAERS does not
+   support an association even though the crude screening rule is met.
+   no_signal (or insufficient_evidence) is then correct unless literature
+   consistently supports it or trials show more events on the drug. Mixed
+   literature or case reports alone do not make a new signal.
 2. known_signal needs the event on the label; possible_new_signal needs it off.
 Do not ask for a different classification unless these rules are broken.
 

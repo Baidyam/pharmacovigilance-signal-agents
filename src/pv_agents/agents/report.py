@@ -31,7 +31,13 @@ def _faers(f: dict[str, Any]) -> list[str]:
                      f"ROR {a_ror}, rule {rule}. `{adj['evidence_id']}`")
     if f["top_co_reported"]:
         lines.append("  - Most co-reported: " + ", ".join(f"{n.title()} {s:.0%}" for n, s in f["top_co_reported"][:4]))
-    lines.append(f"  - Confounding: {f['confounding']}"
+    for comp in f.get("comparators", []):
+        c_ror = f"{comp['ror']:.1f} ({_ci(comp['ror_ci95'])})" if comp["ror"] is not None else "undefined"
+        lines.append(f"  - Active comparator {comp['drug']}: {comp['reports']:,} reports, ROR {c_ror}. "
+                     f"`{comp['evidence_id']}`")
+    if f.get("confounding_by_indication", "not_applicable") != "not_applicable":
+        lines.append(f"  - Confounding by indication: {f['confounding_by_indication']}")
+    lines.append(f"  - Confounding by co-reported drugs: {f['confounding']}"
                  + (f" (suspected: {', '.join(f['suspected_confounders'])})" if f["suspected_confounders"] else ""))
     return lines
 

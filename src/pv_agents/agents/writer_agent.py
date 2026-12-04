@@ -18,6 +18,17 @@ from pv_agents.schemas import Claim, Classification
 LABELLED = {"boxed_warning", "warning_or_precaution", "contraindication", "adverse_reactions_only"}
 
 
+def new_signal_supported(facts: dict[str, Any]) -> bool:
+    """Is there evidence that could make an unlabelled event a possible new signal?"""
+    faers = facts.get("faers") or {}
+    faers_ok = (faers.get("main", {}).get("meets_screening_rule")
+                and faers.get("confounding") != "likely"
+                and faers.get("confounding_by_indication") != "likely")
+    lit_ok = (facts.get("literature") or {}).get("overall") == "consistent_support"
+    trials_ok = (facts.get("trials") or {}).get("overall") == "higher_on_drug"
+    return bool(faers_ok or lit_ok or trials_ok)
+
+
 class WriterDraft(BaseModel):
     classification: Classification
     rationale: str = Field(max_length=2000, description="Why this classification, weighing the sources: "
@@ -37,11 +48,14 @@ human safety reviewer.
 Classification:
 - known_signal: the evidence points to an association AND the event is already
   on the label (warning, precaution, contraindication or adverse reactions).
-- possible_new_signal: disproportionate FAERS reporting that confounding does
-  not explain, or supportive literature or trials, AND the event is not on the
-  label. This needs human review.
-- no_signal: no disproportionate reporting, or confounding likely explains it,
-  and no supportive literature or trial data.
+- possible_new_signal: the event is not on the label, AND either
+  disproportionate FAERS reporting that neither co-reported drugs nor the
+  disease being treated explains, or literature that consistently supports an
+  association, or trials with more events on the drug. Mixed literature or case
+  reports alone are not enough. This needs human review.
+- no_signal: no disproportionate reporting, or confounding (by co-reported
+  drugs or by indication) likely explains it, and no consistent support from
+  literature or trials.
 - insufficient_evidence: too little data (fewer than 3 FAERS reports and little
   literature), or sources conflict so much that no direction is clear.
 
@@ -102,4 +116,8 @@ class WriterAgent(Agent[WriterDraft]):
         no_lit = facts.get("literature", {}).get("overall") in (None, "little_or_none")
         if few and no_lit and c in {"known_signal", "possible_new_signal"}:
             problems.append("fewer than 3 FAERS reports and no literature support: use insufficient_evidence or no_signal")
+        if c == "possible_new_signal" and not new_signal_supported(facts):
+            problems.append("possible_new_signal needs disproportionate FAERS reporting not explained by confounding "
+                            "(co-reported drugs or indication), consistent literature support, or more events on "
+                            "the drug in trials. None of these holds: use no_signal or insufficient_evidence")
         return problems

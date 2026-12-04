@@ -66,7 +66,7 @@ def context(toolbox, models: dict[str, Scripted], **trace_kw) -> AgentContext:
 CASE = Case(drug="Farxiga", event="Fournier's gangrene", ingredient="dapagliflozin",
             event_term="FOURNIER^S GANGRENE", brand="Farxiga")
 FAERS_ARGS = {"ingredient": "dapagliflozin", "event_term": "FOURNIER^S GANGRENE"}
-GOOD_FAERS = {"main_evidence_id": "faers-x-y", "confounding": "unlikely",
+GOOD_FAERS = {"main_evidence_id": "faers-x-y", "confounding": "unlikely", "confounding_by_indication": "not_applicable",
               "confounding_evidence_ids": ["faers-coreported-x-y"],
               "interpretation": "Reported more often with dapagliflozin; not explained by co-reported drugs."}
 
@@ -79,7 +79,7 @@ async def test_faers_agent_must_check_confounding_before_it_is_accepted(fakes):
     model = Scripted(
         reply(("faers_disproportionality", FAERS_ARGS)),
         # Submits too early: the screening rule is met but confounding is not checked
-        reply(("submit_finding", {"main_evidence_id": "faers-x-y", "confounding": "not_needed",
+        reply(("submit_finding", {"main_evidence_id": "faers-x-y", "confounding": "not_needed", "confounding_by_indication": "not_applicable",
                                   "interpretation": "Strong signal."})),
         reply(("faers_co_reported_drugs", FAERS_ARGS),
               ("faers_disproportionality", FAERS_ARGS | {"exclude_drugs": ["metformin"]})),
@@ -103,7 +103,7 @@ async def test_faers_agent_must_check_confounding_before_it_is_accepted(fakes):
 async def test_rejection_reasons_go_back_to_the_model(fakes):
     model = Scripted(
         reply(("faers_disproportionality", FAERS_ARGS)),
-        reply(("submit_finding", {"main_evidence_id": "faers-x-y", "confounding": "not_needed",
+        reply(("submit_finding", {"main_evidence_id": "faers-x-y", "confounding": "not_needed", "confounding_by_indication": "not_applicable",
                                   "interpretation": "x"})),
         reply(("submit_finding", GOOD_FAERS | {"confounding_evidence_ids": ["faers-made-up"]})),
     )
@@ -379,3 +379,41 @@ def test_critic_verdict_must_match_severity():
     assert "with only minor issues, approve" in msg
     _, msg = agent._review({"verdict": "approve", "summary": "s", "issues": [minor | {"severity": "must_fix"}]}, None, ctx)
     assert "cannot have must_fix" in msg
+
+
+
+# --- Confounding by indication and the new-signal rule -----------------------------------
+
+
+@pytest.mark.anyio
+async def test_active_comparator_must_be_another_drug(fakes):
+    comparator_args = {"ingredient": "sitagliptin", "event_term": "FOURNIER^S GANGRENE"}
+    with_indication = GOOD_FAERS | {"confounding_by_indication": "likely"}
+    model = Scripted(
+        reply(("faers_disproportionality", FAERS_ARGS), ("faers_co_reported_drugs", FAERS_ARGS)),
+        reply(("submit_finding", with_indication)),  # no comparator cited
+        reply(("faers_disproportionality", comparator_args)),
+        reply(("submit_finding", with_indication | {"comparator_evidence_ids": ["faers-x-y"]})),  # the drug itself
+        reply(("submit_finding", with_indication | {"comparator_evidence_ids": ["faers-x-y"]})),
+    )
+    async with Toolbox() as toolbox:
+        agent = FaersAgent()
+        agent.max_turns = 5  # the 5th turn receives the 4th answer's rejection
+        with pytest.raises(AgentFailed):
+            await agent.run(CASE, context(toolbox, {"faers": model}))
+    # The fake FAERS tool gives every ingredient the same evidence id, so the
+    # comparator here looks like the drug itself: exactly what the check catches.
+    assert "is the drug itself, not a comparator" in model.feedback[-1]
+
+
+def test_possible_new_signal_needs_support_that_survives_confounding():
+    from pv_agents.agents.writer_agent import new_signal_supported
+
+    met = {"main": {"meets_screening_rule": True}}
+    assert new_signal_supported({"faers": met | {"confounding": "unlikely", "confounding_by_indication": "unlikely"}})
+    assert not new_signal_supported({"faers": met | {"confounding": "likely"}})
+    assert not new_signal_supported({"faers": met | {"confounding_by_indication": "likely"}})
+    not_met = {"faers": {"main": {"meets_screening_rule": False}}}
+    assert not new_signal_supported(not_met | {"literature": {"overall": "mixed"}})
+    assert new_signal_supported(not_met | {"literature": {"overall": "consistent_support"}})
+    assert new_signal_supported(not_met | {"trials": {"overall": "higher_on_drug"}})

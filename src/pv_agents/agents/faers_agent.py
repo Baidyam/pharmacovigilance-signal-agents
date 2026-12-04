@@ -1,7 +1,9 @@
-"""FAERS Analyst: is the event reported disproportionately, and could another drug explain it?
+"""FAERS Analyst: is the event reported disproportionately, and could something else explain it?
 
 The numbers come from the tools. The agent's judgment is about confounding:
-which co-reported drugs to test, and what the result of excluding them means.
+- by co-reported drugs: which ones to test, and what excluding them shows;
+- by indication: whether the disease the drug treats could explain the event,
+  checked against an active comparator (another drug for the same disease).
 Code makes sure it checked before submitting when the screening rule is met.
 """
 
@@ -32,6 +34,13 @@ class FaersFinding(BaseModel):
     confounding_evidence_ids: list[str] = Field(
         default=[], description="evidence_ids of faers_co_reported_drugs and of runs with exclude_drugs"
     )
+    confounding_by_indication: Literal["not_applicable", "unlikely", "possible", "likely"] = Field(
+        description="Could the disease the drug treats explain the event? not_applicable when the screening rule "
+                    "is not met, or the disease is not a known risk factor for the event"
+    )
+    comparator_evidence_ids: list[str] = Field(
+        default=[], description="evidence_ids of faers_disproportionality for active comparator drugs"
+    )
     interpretation: str = Field(max_length=1500, description="2 to 4 sentences for a safety reviewer, at most 100 words")
     limitations: list[str] = Field(default=[], max_length=5)
 
@@ -39,7 +48,7 @@ class FaersFinding(BaseModel):
 INSTRUCTIONS = """
 You are the FAERS Analyst in a pharmacovigilance signal assessment team.
 Your question: is this event reported disproportionately often with this drug
-in FAERS, and if so, could a co-reported drug explain it?
+in FAERS, and if so, could something other than the drug explain it?
 
 Steps:
 1. Call faers_disproportionality for the ingredient and the exact event term.
@@ -49,11 +58,21 @@ Steps:
       a very large share of reports and are themselves known for this event.
       For each candidate that could plausibly cause the event, especially drugs
       in a class known for it, call faers_disproportionality again with
-      exclude_drugs (you may group drugs of one class in one call).
+      exclude_drugs. Exclude every member of that class together (all the
+      SGLT2 inhibitors, for example), not only the ones listed.
    c. If the ROR falls to about 1 or the rule is no longer met, confounding is
       likely. If the ROR stays well above 2, it is unlikely.
-3. Optionally check both sexes (sex="male", then "female") if that adds something.
-4. Submit. Main_evidence_id is the result with no exclusions, sex or dates.
+3. If the screening rule is met, ask whether the disease the drug treats is
+   itself a risk factor for the event (diabetes for infections, epilepsy for
+   rhabdomyolysis, depression for suicidal ideation). If it is, run
+   faers_disproportionality for one or two active comparators: drugs used for
+   the same disease, from a different class, not known for this event.
+   - Comparator ROR similar to the drug's (confidence intervals overlap, or
+     within about 1.5 times): confounding_by_indication is likely.
+   - Drug's ROR clearly above the comparators': unlikely.
+   If the disease is not a risk factor, use not_applicable.
+4. Optionally check both sexes (sex="male", then "female") if that adds something.
+5. Submit. Main_evidence_id is the result with no exclusions, sex or dates.
 """
 
 
@@ -85,6 +104,19 @@ class FaersAgent(Agent[FaersFinding]):
             problems.append("cite the confounding check in confounding_evidence_ids")
         if finding.confounding == "likely" and not finding.suspected_confounders:
             problems.append("name the suspected_confounders when confounding is likely")
+        if not met and finding.confounding_by_indication != "not_applicable":
+            problems.append("the screening rule is not met, so confounding_by_indication is not_applicable")
+        if finding.confounding_by_indication in {"unlikely", "possible", "likely"}:
+            if not finding.comparator_evidence_ids:
+                problems.append("cite the active comparator results in comparator_evidence_ids")
+            for eid in finding.comparator_evidence_ids:
+                record = evidence.latest(eid)
+                if record is None:
+                    continue
+                if record.tool != "faers_disproportionality":
+                    problems.append(f"{eid} is not a faers_disproportionality result")
+                elif record.data["counts"]["substance"] == counts["substance"]:
+                    problems.append(f"{eid} is the drug itself, not a comparator")
         return problems
 
     def facts(self, finding: FaersFinding, evidence: EvidenceStore) -> dict[str, Any]:
@@ -99,6 +131,9 @@ class FaersAgent(Agent[FaersFinding]):
                     if e in evidence and evidence.latest(e).tool == "faers_disproportionality"]  # type: ignore[union-attr]
         co = next((evidence.latest(e).data for e in finding.confounding_evidence_ids  # type: ignore[union-attr]
                    if e in evidence and evidence.latest(e).tool == "faers_co_reported_drugs"), None)  # type: ignore[union-attr]
+        comparators = [stats_of(e) | {"drug": evidence.latest(e).data["counts"]["substance"]}  # type: ignore[union-attr]
+                       for e in finding.comparator_evidence_ids
+                       if e in evidence and evidence.latest(e).tool == "faers_disproportionality"]  # type: ignore[union-attr]
         main = evidence.latest(finding.main_evidence_id)
         return {
             "main": stats_of(finding.main_evidence_id),
@@ -107,4 +142,6 @@ class FaersAgent(Agent[FaersFinding]):
             "top_co_reported": [(d["name"], round(d["share"], 2)) for d in (co or {}).get("drugs", [])[:5]],
             "confounding": finding.confounding,
             "suspected_confounders": finding.suspected_confounders,
+            "confounding_by_indication": finding.confounding_by_indication,
+            "comparators": comparators,
         }
