@@ -79,7 +79,8 @@ TRIAL = TrialSummary(evidence_id="nct-NCT01730534", nct_id="NCT01730534", title=
 
 
 def fake_counts(ingredient, event, date_from=None, date_to=None, sex=None, exclude_drugs=()):
-    return FaersCounts(evidence_id="faers-x-y" + (f"-{sex}" if sex else ""), substance=ingredient,
+    excl = f"-excl-{'-'.join(sorted(exclude_drugs))}" if exclude_drugs else ""
+    return FaersCounts(evidence_id="faers-x-y" + (f"-{sex}" if sex else "") + excl, substance=ingredient,
                        event_term=event, date_from=date_from, date_to=date_to, total_reports=100_000,
                        drug_reports=1_000, event_reports=120, table=Table2x2(a=20, b=980, c=100, d=98_900),
                        excluded_drugs=sorted(exclude_drugs), searches={})
