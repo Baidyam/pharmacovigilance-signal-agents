@@ -52,3 +52,29 @@ def cache_dir() -> Path:
 
 def cache_ttl_days() -> float:
     return float(_get("PV_CACHE_TTL_DAYS") or 30)
+
+
+# --- Language models (OpenRouter) -------------------------------------------
+
+DEFAULT_MODEL = "anthropic/claude-haiku-5.5"
+MODEL_ROLES = ("specialist", "critic", "writer")
+
+
+def openrouter_api_key() -> str | None:
+    return _get("OPENROUTER_API_KEY")
+
+
+def openrouter_base_url() -> str:
+    return _get("OPENROUTER_BASE_URL") or "https://openrouter.ai/api/v1"
+
+
+def model_for(role: str) -> str:
+    """Model id for an agent role: MODEL_<ROLE>, else MODEL_DEFAULT, else Haiku."""
+    if role not in MODEL_ROLES:
+        raise ValueError(f"unknown model role {role!r}; expected one of {MODEL_ROLES}")
+    return _get(f"MODEL_{role.upper()}") or _get("MODEL_DEFAULT") or DEFAULT_MODEL
+
+
+def max_cost_usd() -> float:
+    """Spending cap for one assessment run, in US dollars."""
+    return float(_get("PV_MAX_COST_USD") or 0.10)

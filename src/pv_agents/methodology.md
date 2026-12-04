@@ -9,6 +9,8 @@ Every result carries an `evidence_id`. Cite it next to each claim that depends o
 | Prefix | Source | Example |
 |---|---|---|
 | `faers-` | FAERS counts and statistics (openFDA) | `faers-dapagliflozin-fournier-s-gangrene` |
+| `faers-...-excl-...` | The same, leaving out reports that list other drugs | `faers-atorvastatin-fournier-s-gangrene-excl-empagliflozin` |
+| `faers-coreported-` | Drugs co-reported with the pair (openFDA) | `faers-coreported-atorvastatin-fournier-s-gangrene` |
 | `label-` | One version of a drug label (openFDA SPL set ID) | `label-72ad22ae-efe6-4cd6-a302-98aaee423d69` |
 | `pmid-` | One PubMed article | `pmid-30604507` |
 | `nct-` | One ClinicalTrials.gov study | `nct-NCT01730534` |
@@ -31,6 +33,18 @@ For a drug and an event, FAERS reports form a 2x2 table:
 - If a cell is zero, 0.5 is added to every cell and the result says so.
 
 All statistics are computed in code. Do not recompute or adjust them.
+
+## Checking for confounding
+
+A drug often prescribed alongside the real cause shares its reports. To check:
+
+1. `faers_co_reported_drugs` lists the drugs on the reports that have both the drug and the event, with the share of those reports each one appears on.
+2. For a drug on a large share, run `faers_disproportionality` again with `exclude_drugs`. Every count then leaves out reports listing that drug.
+3. If the ROR falls to about 1, or the screening rule is no longer met, the original result is probably explained by the co-reported drug. If it stays high, confounding by that drug is unlikely.
+
+Example (November 2026): atorvastatin + Fournier's gangrene has ROR 3.0 (2.4 to 3.7). Leaving out reports with any SGLT2 inhibitor leaves 6 reports and ROR 0.9 (0.4 to 2.1). Dapagliflozin's ROR stays near 78 when metformin reports are left out.
+
+Background drugs for the same disease (metformin with an SGLT2 inhibitor) are expected on many reports and are not by themselves a concern.
 
 ## What FAERS cannot tell you
 

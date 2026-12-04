@@ -19,12 +19,13 @@ Known limitations, which the agents must state:
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from datetime import date
 from typing import Literal
 
 from pv_agents import config
 from pv_agents.http import ApiError, HttpClient, default_client
-from pv_agents.schemas import EventTermResolution, FaersCounts, Table2x2, TermCount
+from pv_agents.schemas import CoReportedDrug, CoReportedDrugs, EventTermResolution, FaersCounts, Table2x2, TermCount
 
 EVENT_URL = "https://api.fda.gov/drug/event.json"
 MIN_INTERVAL = 0.25  # openFDA allows 240 requests per minute
@@ -81,6 +82,20 @@ def _total(client: HttpClient, clauses: list[str]) -> int:
     return 0 if data is None else int(data["meta"]["results"]["total"])
 
 
+def _drug_clause(substance: str) -> str:
+    # A quoted phrase also matches salt forms ("dapagliflozin propanediol")
+    return f'{DRUG_FIELD}:"{_clean(substance).lower()}"'
+
+
+def _excluded(substance: str, drugs: Sequence[str]) -> list[str]:
+    cleaned = sorted({_clean(d).lower() for d in drugs if _clean(d)})
+    if substance in cleaned:
+        raise ValueError(f"Cannot exclude {substance!r}: it is the drug being assessed.")
+    if len(cleaned) > 10:
+        raise ValueError("Exclude at most 10 drugs.")
+    return cleaned
+
+
 def resolve_event_term(event: str, client: HttpClient | None = None) -> EventTermResolution:
     """Find the exact FAERS term for an event, with related terms as candidates."""
     client = client or default_client()
@@ -114,17 +129,21 @@ def get_faers_counts(
     date_from: date | None = None,
     date_to: date | None = None,
     sex: Literal["male", "female"] | None = None,
+    exclude_drugs: Sequence[str] = (),
     client: HttpClient | None = None,
 ) -> FaersCounts:
     """Count FAERS reports for a drug-event pair and return the 2x2 table.
 
     ``substance`` should be an ingredient name from ``normalize_drug``. ``event``
     should be an exact FAERS term from ``resolve_event_term``. ``sex`` restricts
-    every count to one sex, for a subgroup check.
+    every count to one sex, for a subgroup check. ``exclude_drugs`` leaves out
+    every report that lists any of those drugs, to test whether a co-reported
+    drug explains the signal.
     """
     client = client or default_client()
     substance = _clean(substance).lower()
     term = to_faers_term(event)
+    excluded = _excluded(substance, exclude_drugs)
 
     base: list[str] = []
     if date_from or date_to:
@@ -133,8 +152,10 @@ def get_faers_counts(
         base.append(f"receivedate:[{start} TO {end}]")
     if sex:
         base.append(f"patient.patientsex:{SEX_CODES[sex]}")
+    if excluded:
+        base.append("NOT (" + " OR ".join(_drug_clause(x) for x in excluded) + ")")
 
-    drug_clause = f'{DRUG_FIELD}:"{substance}"'
+    drug_clause = _drug_clause(substance)
     ev_clause = event_clause(term)
 
     total = _total(client, base)
@@ -146,7 +167,7 @@ def get_faers_counts(
     if min(b, c, d) < 0:
         raise ApiError(f"Inconsistent openFDA counts: N={total}, drug={n_drug}, event={n_event}, both={a}")
 
-    suffix = f"-{sex}" if sex else ""
+    suffix = (f"-{sex}" if sex else "") + (f"-excl-{'-'.join(_slug(x) for x in excluded)}" if excluded else "")
     return FaersCounts(
         evidence_id=f"faers-{_slug(substance)}-{_slug(term)}{suffix}",
         substance=substance,
@@ -157,10 +178,46 @@ def get_faers_counts(
         drug_reports=n_drug,
         event_reports=n_event,
         table=Table2x2(a=a, b=b, c=c, d=d),
+        excluded_drugs=excluded,
         searches={
             "total": " AND ".join(base) or "(all reports)",
             "drug": " AND ".join(base + [drug_clause]),
             "event": " AND ".join(base + [ev_clause]),
             "both": " AND ".join(base + [drug_clause, ev_clause]),
         },
+    )
+
+
+def get_co_reported_drugs(
+    substance: str, event: str, top_n: int = 10, client: HttpClient | None = None
+) -> CoReportedDrugs:
+    """The drugs most often listed on reports that have both ``substance`` and ``event``.
+
+    The drug itself and its salt forms are left out. A drug with a high share
+    is a candidate confounder: rerun ``get_faers_counts`` with it excluded.
+    """
+    client = client or default_client()
+    substance = _clean(substance).lower()
+    term = to_faers_term(event)
+    search = f"{_drug_clause(substance)} AND {event_clause(term)}"
+    both = _total(client, [search])
+
+    drugs: list[CoReportedDrug] = []
+    if both:
+        # Ask for extra rows: the drug's own salt forms come back and are dropped
+        data = _query(client, {"search": search, "count": f"{DRUG_FIELD}.exact", "limit": min(top_n + 10, MAX_COUNT_ROWS)})
+        for row in (data or {}).get("results", []):
+            if substance.upper() in row["term"]:
+                continue
+            drugs.append(CoReportedDrug(name=row["term"], reports=row["count"], share=round(row["count"] / both, 4)))
+            if len(drugs) == top_n:
+                break
+
+    return CoReportedDrugs(
+        evidence_id=f"faers-coreported-{_slug(substance)}-{_slug(term)}",
+        substance=substance,
+        event_term=term,
+        reports_with_both=both,
+        drugs=drugs,
+        search=search,
     )

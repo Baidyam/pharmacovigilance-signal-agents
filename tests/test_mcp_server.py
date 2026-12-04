@@ -16,6 +16,8 @@ from mcp.client import Client
 from pv_agents import mcp_server
 from pv_agents.http import ApiError
 from pv_agents.schemas import (
+    CoReportedDrug,
+    CoReportedDrugs,
     DrugNormalization,
     EventTermResolution,
     FaersCounts,
@@ -34,6 +36,7 @@ EXPECTED_TOOLS = {
     "normalize_drug",
     "resolve_adverse_event",
     "faers_disproportionality",
+    "faers_co_reported_drugs",
     "compute_disproportionality",
     "check_label_for_event",
     "search_literature",
@@ -75,11 +78,19 @@ TRIAL = TrialSummary(evidence_id="nct-NCT01730534", nct_id="NCT01730534", title=
                      sponsor="AZ", conditions=[], interventions=[])
 
 
-def fake_counts(ingredient, event, date_from=None, date_to=None, sex=None):
-    return FaersCounts(evidence_id="faers-x-y" + (f"-{sex}" if sex else ""), substance=ingredient,
+def fake_counts(ingredient, event, date_from=None, date_to=None, sex=None, exclude_drugs=()):
+    excl = f"-excl-{'-'.join(sorted(exclude_drugs))}" if exclude_drugs else ""
+    return FaersCounts(evidence_id="faers-x-y" + (f"-{sex}" if sex else "") + excl, substance=ingredient,
                        event_term=event, date_from=date_from, date_to=date_to, total_reports=100_000,
                        drug_reports=1_000, event_reports=120, table=Table2x2(a=20, b=980, c=100, d=98_900),
-                       searches={})
+                       excluded_drugs=sorted(exclude_drugs), searches={})
+
+
+def fake_co_reported(ingredient, event, top_n=10):
+    return CoReportedDrugs(evidence_id="faers-coreported-x-y", substance=ingredient, event_term=event,
+                           reports_with_both=88, search="",
+                           drugs=[CoReportedDrug(name="EMPAGLIFLOZIN", reports=58, share=0.659),
+                                  CoReportedDrug(name="LISINOPRIL", reports=40, share=0.4545)][:top_n])
 
 
 def trial_ae(nct_id, terms):
@@ -102,6 +113,7 @@ def fakes(monkeypatch):
     monkeypatch.setattr(mcp_server, "resolve_event_term", lambda event: EventTermResolution(
         query=event, term="FOURNIER^S GANGRENE", reports=2491, candidates=[TermCount(term="FOURNIER^S GANGRENE", reports=2491)]))
     monkeypatch.setattr(mcp_server, "get_faers_counts", fake_counts)
+    monkeypatch.setattr(mcp_server, "get_co_reported_drugs", fake_co_reported)
     monkeypatch.setattr(mcp_server, "get_label", lambda ingredient, brand=None: LABEL)
     monkeypatch.setattr(mcp_server, "search_pubmed", lambda q, max_results: PubMedSearch(query=q, total_count=18, pmids=["111"]))
     monkeypatch.setattr(mcp_server, "fetch_abstracts", lambda pmids: [PAPER])
@@ -114,6 +126,7 @@ ONE_CALL_PER_TOOL = [
     ("normalize_drug", {"name": "Farxiga"}),
     ("resolve_adverse_event", {"event": "Fournier's gangrene"}),
     ("faers_disproportionality", {"ingredient": "dapagliflozin", "event_term": "FOURNIER^S GANGRENE"}),
+    ("faers_co_reported_drugs", {"ingredient": "atorvastatin", "event_term": "FOURNIER^S GANGRENE"}),
     ("compute_disproportionality", {"a": 20, "b": 980, "c": 100, "d": 98_900}),
     ("check_label_for_event", {"ingredient": "dapagliflozin", "event": "Fournier's gangrene"}),
     ("search_literature", {"ingredient": "dapagliflozin", "event": "Fournier's gangrene"}),
@@ -155,6 +168,16 @@ async def test_envelope_contents_per_tool(fakes):
     assert env.data["stats"]["prr"] == pytest.approx(19.8)
     assert "ROR 20.2" in env.summary and "screening rule met" in env.summary
     assert env.provenance.source == "openFDA drug event (FAERS)"
+
+    env = await call("faers_disproportionality", {"ingredient": "atorvastatin", "event_term": "Y",
+                                                  "exclude_drugs": ["empagliflozin", "dapagliflozin"]})
+    assert env.request["exclude_drugs"] == ["empagliflozin", "dapagliflozin"]
+    assert "excluding reports with dapagliflozin, empagliflozin" in env.summary
+
+    env = await call("faers_co_reported_drugs", {"ingredient": "atorvastatin", "event_term": "Y"})
+    assert env.evidence_ids == ["faers-coreported-x-y"]
+    assert "EMPAGLIFLOZIN 66%" in env.summary
+    assert env.warnings == ["EMPAGLIFLOZIN is on 66% of these reports; check whether it explains the signal."]
 
     env = await call("check_label_for_event", {"ingredient": "dapagliflozin", "event": "Fournier's gangrene"})
     assert env.data["status"] == "listed" and env.evidence_ids == ["label-1"]

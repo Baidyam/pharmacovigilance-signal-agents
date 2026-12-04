@@ -88,7 +88,32 @@ class FaersCounts(BaseModel):
     drug_reports: int
     event_reports: int
     table: Table2x2
+    excluded_drugs: list[str] = Field(
+        default_factory=list, description="Reports listing any of these drugs were left out of every count"
+    )
     searches: dict[str, str] = Field(description="openFDA search string used for each count")
+
+
+class CoReportedDrug(BaseModel):
+    name: str = Field(description="Substance name as openFDA stores it")
+    reports: int = Field(description="Reports listing the drug, the event and this substance")
+    share: float = Field(description="reports / reports with the drug and the event")
+
+
+class CoReportedDrugs(BaseModel):
+    """Other drugs on the reports that list both the drug and the event.
+
+    A drug that appears on a large share of them may explain the signal
+    (confounding by co-prescription). Check it by rerunning the
+    disproportionality with that drug excluded.
+    """
+
+    evidence_id: str
+    substance: str
+    event_term: str
+    reports_with_both: int
+    drugs: list[CoReportedDrug] = Field(description="Most frequent first, the drug itself and its salt forms left out")
+    search: str
 
 
 class DisproportionalityResult(BaseModel):
