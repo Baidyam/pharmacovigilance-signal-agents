@@ -41,6 +41,27 @@ def get_model(role: str, *, temperature: float = 0.0, max_tokens: int = 2000) ->
     )
 
 
+def model_factory(overrides: dict[str, str] | None = None):
+    """A function from agent name to chat model, one shared model per role.
+
+    The writer and critic have their own roles; every other agent is a specialist.
+    ``overrides`` maps a role to a model id, for experiments (e.g. a stronger critic).
+    """
+    overrides = overrides or {}
+    cache: dict[str, ChatOpenAI] = {}
+
+    def model_for(agent: str) -> ChatOpenAI:
+        role = agent if agent in ("writer", "critic") else "specialist"
+        if role not in cache:
+            model = get_model(role)
+            if role in overrides:
+                model = model.model_copy(update={"model_name": overrides[role]})
+            cache[role] = model
+        return cache[role]
+
+    return model_for
+
+
 def usage_of(message: AIMessage) -> dict[str, Any]:
     """Tokens and cost of one model reply, as reported by OpenRouter."""
     usage = (message.response_metadata or {}).get("token_usage") or {}

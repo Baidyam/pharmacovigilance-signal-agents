@@ -17,6 +17,7 @@ dependencies = [
 [project.scripts]
 pv-mcp = "pv_agents.mcp_server:main"
 pv-assess = "pv_agents.cli:main"
+pv-eval = "pv_agents.evaluate:main"
 
 [project.optional-dependencies]
 dev = [
