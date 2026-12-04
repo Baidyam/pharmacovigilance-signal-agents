@@ -22,7 +22,7 @@ class MissingApiKey(RuntimeError):
     pass
 
 
-def get_model(role: str, *, temperature: float = 0.0, max_tokens: int = 2000) -> ChatOpenAI:
+def get_model(role: str, *, temperature: float = 0.0, max_tokens: int = 4096) -> ChatOpenAI:
     """The chat model for an agent role ("specialist", "critic" or "writer")."""
     key = config.openrouter_api_key()
     if not key:

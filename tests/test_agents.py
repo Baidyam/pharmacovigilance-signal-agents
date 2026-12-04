@@ -155,7 +155,8 @@ def draft(text: str = "20 FAERS reports.", classification: str = "known_signal")
 
 def revise(problem: str = "c1 says 'papers' but cites FAERS.") -> AIMessage:
     return reply(("submit_finding", {"verdict": "revise", "summary": "One wrong citation.", "issues": [
-        {"claim_id": "c1", "kind": "wrong_citation", "problem": problem, "fix": "Cite the paper."}]}))
+        {"claim_id": "c1", "kind": "wrong_citation", "severity": "must_fix", "problem": problem,
+         "fix": "Cite the paper."}]}))
 
 
 def scripted_team(classification: str = "known_signal") -> dict[str, Scripted]:
@@ -337,3 +338,44 @@ async def test_single_agent_baseline(fakes):
     assert result.assessment.classification == "known_signal"
     assert result.assessment.label_status == "listed"  # read from the label tool's result by code
     assert "search_literature" in single.tool_names and "faers_co_reported_drugs" in single.tool_names
+
+
+def test_too_long_text_gets_a_length_the_model_can_act_on():
+    from pv_agents.agents.writer_agent import WriterAgent
+
+    _, message = WriterAgent()._review({
+        "classification": "no_signal", "rationale": "x" * 2100, "limitations": [], "recommended_next_step": "y",
+        "claims": [{"id": "c1", "text": "a", "evidence_ids": ["e"]}, {"id": "c2", "text": "b", "evidence_ids": ["e"]}],
+    }, None, {"known_ids": {"e"}, "facts": {}})
+    assert "rationale: 2100 characters, the limit is 2000. Shorten it to about 285 words." in message
+
+
+@pytest.mark.anyio
+async def test_minor_issues_do_not_block_approval_and_are_not_sent_back(fakes):
+    minor = {"claim_id": "c2", "kind": "other", "severity": "minor", "problem": "Could name the section.", "fix": "x"}
+    must = {"claim_id": "c1", "kind": "wrong_citation", "severity": "must_fix", "problem": "Wrong source.", "fix": "y"}
+    team = scripted_team()
+    team["writer"] = Scripted(draft(), draft())
+    team["critic"] = Scripted(
+        reply(("submit_finding", {"verdict": "revise", "summary": "s", "issues": [must, minor]})),
+        reply(("submit_finding", {"verdict": "approve", "summary": "s", "issues": [minor]})),
+    )
+    async with Toolbox() as toolbox:
+        result = await assess(Case(drug="Farxiga", event="Fournier's gangrene"), context(toolbox, team))
+    assert [r["verdict"] for r in result.reviews] == ["revise", "approve"]
+    revise_task = team["writer"].tasks[-1]
+    assert "Wrong source." in revise_task and "Could name the section." not in revise_task
+    assert "previous_reviews" in team["critic"].tasks[-1] and "Wrong source." in team["critic"].tasks[-1]
+    md = to_markdown(result)
+    assert "Minor points:" in md and "Unresolved" not in md
+
+
+def test_critic_verdict_must_match_severity():
+    from pv_agents.agents.critic_agent import CriticAgent
+
+    agent, ctx = CriticAgent(), {"draft": type("D", (), {"claims": []})()}
+    minor = {"claim_id": None, "kind": "other", "severity": "minor", "problem": "p", "fix": "f"}
+    _, msg = agent._review({"verdict": "revise", "summary": "s", "issues": [minor]}, None, ctx)
+    assert "with only minor issues, approve" in msg
+    _, msg = agent._review({"verdict": "approve", "summary": "s", "issues": [minor | {"severity": "must_fix"}]}, None, ctx)
+    assert "cannot have must_fix" in msg

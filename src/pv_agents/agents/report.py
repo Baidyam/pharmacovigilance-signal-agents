@@ -93,10 +93,14 @@ def to_markdown(run: RunResult, totals: dict[str, Any] | None = None) -> str:
         rounds = len(run.drafts) - 1
         out += ["", "## Critic review", "",
                 f"Final verdict: **{last['verdict']}** after {rounds} revision(s). {last.get('summary', '')}"]
-        if last["verdict"] == "revise":
+        open_issues = [i for i in last.get("issues", []) if last["verdict"] == "revise" and i["severity"] == "must_fix"]
+        if open_issues:
             out += ["", "Unresolved issues (revision limit reached):"]
-            out += [f"- {i['claim_id'] or 'overall'} ({i['kind']}): {i['problem']}" for i in last["issues"]]
-        fixed = [i for r in run.reviews[:-1] for i in r.get("issues", [])]
+            out += [f"- {i['claim_id'] or 'overall'} ({i['kind']}): {i['problem']}" for i in open_issues]
+        minor = [i for i in last.get("issues", []) if i.get("severity") == "minor"]
+        if minor:
+            out += ["", "Minor points:"] + [f"- {i['claim_id'] or 'overall'}: {i['problem']}" for i in minor]
+        fixed = [i for r in run.reviews[:-1] for i in r.get("issues", []) if i.get("severity") == "must_fix"]
         if fixed:
             out += ["", "Fixed after review:"] + [f"- {i['claim_id'] or 'overall'} ({i['kind']}): {i['problem']}"
                                                  for i in fixed]

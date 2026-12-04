@@ -26,15 +26,18 @@ class Issue(BaseModel):
     claim_id: str | None = Field(description="The claim with the problem; null for the classification or rationale")
     kind: Literal["wrong_citation", "number_mismatch", "unsupported_claim", "unsupported_classification",
                   "conflict_not_explained", "causal_language", "missing_evidence", "other"]
-    problem: str = Field(max_length=300)
-    fix: str = Field(max_length=300, description="What the writer should change")
+    severity: Literal["must_fix", "minor"] = Field(
+        description="must_fix: wrong, unsupported or misleading for a reviewer. minor: could be better"
+    )
+    problem: str = Field(max_length=600, description="At most 40 words")
+    fix: str = Field(max_length=600, description="What the writer should change: at most 40 words")
 
 
 class CriticReview(BaseModel):
     verdict: Literal["approve", "revise"]
-    issues: list[Issue] = Field(default=[], max_length=8,
-                                description="Problems the writer must fix; empty when approving")
-    summary: str = Field(max_length=400, description="One or two sentences on the draft's quality")
+    issues: list[Issue] = Field(default=[], max_length=6,
+                                description="At most 6, most important first")
+    summary: str = Field(max_length=800, description="One or two sentences on the draft's quality")
 
 
 INSTRUCTIONS = """
@@ -56,12 +59,29 @@ For the draft as a whole:
   FAERS result removes FAERS support).
 - conflict_not_explained: sources disagree (strong FAERS signal but no trial
   difference) and the rationale does not say why.
-- missing_evidence: an important finding from the specialists is left out.
+- missing_evidence: a finding that would change the classification or the
+  reviewer's next step is left out. Not every trial or paper needs a claim.
+
+The classification rules, applied in this order:
+1. If the FAERS Analyst found confounding likely, and leaving out the
+   co-reported drug removed the disproportionality, FAERS does not support an
+   association even though the crude screening rule is met. no_signal (or
+   insufficient_evidence) is then correct unless literature or trials support it.
+2. known_signal needs the event on the label; possible_new_signal needs it off.
+Do not ask for a different classification unless these rules are broken.
 
 auto_flags are hints from simple code checks. Confirm or dismiss each.
 
-Approve only if there is nothing a careful reviewer would need changed. Minor
-style points are not issues. Every issue needs a concrete fix.
+Severity:
+- must_fix: a wrong citation, a wrong number, a claim the evidence does not
+  support, causal wording, a classification that breaks the rules, or an
+  unexplained conflict that would mislead a reviewer.
+- minor: anything else. Minor issues never block approval.
+verdict is "revise" only if there is at least one must_fix issue.
+
+On a second or later review (previous_reviews is not empty): check whether the
+earlier must_fix issues were fixed. Raise a new must_fix issue only for a
+serious problem the revision introduced or that was clearly missed before.
 """
 
 # Words that suggest which source a claim is about, and the evidence prefix it should cite
@@ -122,6 +142,7 @@ class CriticAgent(Agent[CriticReview]):
         draft: WriterDraft = context["draft"]
         brief = {
             "drug": case.ingredient, "event": case.event,
+            "previous_reviews": context.get("previous_reviews", []),
             "draft": draft.model_dump(),
             "auto_flags": auto_flags(draft),
             "evidence_summaries": evidence_summaries(draft, context["evidence"]),
@@ -131,10 +152,11 @@ class CriticAgent(Agent[CriticReview]):
 
     def check(self, finding: CriticReview, evidence: EvidenceStore, context: dict[str, Any]) -> list[str]:
         problems = []
-        if finding.verdict == "revise" and not finding.issues:
-            problems.append("a revise verdict needs at least one issue")
-        if finding.verdict == "approve" and finding.issues:
-            problems.append("an approve verdict must have no issues; use revise, or drop minor points")
+        must_fix = [i for i in finding.issues if i.severity == "must_fix"]
+        if finding.verdict == "revise" and not must_fix:
+            problems.append("revise needs at least one must_fix issue; with only minor issues, approve")
+        if finding.verdict == "approve" and must_fix:
+            problems.append("an approve verdict cannot have must_fix issues; use revise")
         claim_ids = {c.id for c in context["draft"].claims}
         for issue in finding.issues:
             if issue.claim_id is not None and issue.claim_id not in claim_ids:

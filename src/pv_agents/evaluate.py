@@ -73,6 +73,8 @@ def score(case: dict[str, Any], system: str, result: RunResult | None, trace: Ru
         "causal_flags": sum("causal" in f for f in flags),
         "revisions": max(len(result.drafts) - 1, 0) if result else 0,
         "critic_verdicts": [r["verdict"] for r in result.reviews] if result else [],
+        "critic_issues": [[f"{i['severity']}:{i['kind']}" for i in r.get("issues", [])]
+                          for r in result.reviews] if result else [],
         "confounding": (result.facts.get("faers") or {}).get("confounding") if result else None,
         "errors": (result.errors if result else {}) | ({"run": error} if error else {}),
         "stop_reason": result.stop_reason if result else None,

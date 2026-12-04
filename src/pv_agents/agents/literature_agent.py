@@ -25,13 +25,13 @@ class PaperAssessment(BaseModel):
     direction: Literal["supports", "against", "neutral"] = Field(
         description="Does the paper report an association between the drug and the event?"
     )
-    note: str = Field(max_length=200, description="One line: what the paper found")
+    note: str = Field(max_length=400, description="What the paper found: at most 25 words")
 
 
 class LiteratureFinding(BaseModel):
     papers: list[PaperAssessment] = Field(description="Every paper you read, each classified")
     overall: Literal["consistent_support", "mixed", "mostly_against", "little_or_none"]
-    interpretation: str = Field(max_length=900, description="2 to 4 sentences for a safety reviewer")
+    interpretation: str = Field(max_length=1500, description="2 to 4 sentences for a safety reviewer, at most 100 words")
 
 
 INSTRUCTIONS = """

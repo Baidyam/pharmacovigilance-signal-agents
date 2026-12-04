@@ -32,7 +32,7 @@ class FaersFinding(BaseModel):
     confounding_evidence_ids: list[str] = Field(
         default=[], description="evidence_ids of faers_co_reported_drugs and of runs with exclude_drugs"
     )
-    interpretation: str = Field(max_length=900, description="2 to 4 sentences for a safety reviewer")
+    interpretation: str = Field(max_length=1500, description="2 to 4 sentences for a safety reviewer, at most 100 words")
     limitations: list[str] = Field(default=[], max_length=5)
 
 

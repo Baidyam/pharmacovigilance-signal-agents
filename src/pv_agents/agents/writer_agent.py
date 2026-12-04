@@ -20,11 +20,13 @@ LABELLED = {"boxed_warning", "warning_or_precaution", "contraindication", "adver
 
 class WriterDraft(BaseModel):
     classification: Classification
-    rationale: str = Field(max_length=900, description="Why this classification, weighing the sources against each other")
+    rationale: str = Field(max_length=2000, description="Why this classification, weighing the sources: "
+                                                    "at most 150 words")
     claims: list[Claim] = Field(min_length=2, max_length=12,
                                 description="One factual statement per item, ids c1, c2..., each citing evidence_ids")
     limitations: list[str] = Field(max_length=6)
-    recommended_next_step: str = Field(max_length=400, description="What a human safety reviewer should do next")
+    recommended_next_step: str = Field(max_length=800, description="What a human safety reviewer should do next: "
+                                                                 "at most 50 words")
 
 
 INSTRUCTIONS = """
@@ -82,7 +84,8 @@ class WriterAgent(Agent[WriterDraft]):
         if revise := context.get("revise"):
             text += ("\n\nA critic reviewed your previous draft and asked for changes. Submit a revised draft "
                      "that fixes every issue below and keeps what was right. If you are sure an issue is "
-                     "wrong, keep your text and explain why in the rationale.\n"
+                     "wrong, keep your text and say so in one short sentence in the rationale. Keep the "
+                     "rationale within 150 words.\n"
                      + json.dumps(revise, indent=1, default=str))
         return text
 

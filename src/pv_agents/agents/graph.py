@@ -155,7 +155,8 @@ def build_graph(ctx: AgentContext, *, use_critic: bool = True, max_revisions: in
                                    "errors": state.get("errors", {}), "known_ids": store.ids()}
         reviews = state.get("reviews", [])
         if reviews and reviews[-1]["verdict"] == "revise" and state.get("draft") is not None:
-            context["revise"] = {"previous_draft": state["draft"].model_dump(), "issues": reviews[-1]["issues"]}
+            must_fix = [i for i in reviews[-1]["issues"] if i["severity"] == "must_fix"]
+            context["revise"] = {"previous_draft": state["draft"].model_dump(), "issues": must_fix}
         try:
             result = await WriterAgent().run(state["case"], ctx, context)
         except (AgentFailed, BudgetExceeded) as exc:
@@ -171,7 +172,8 @@ def build_graph(ctx: AgentContext, *, use_critic: bool = True, max_revisions: in
 
     async def critic(state: State) -> dict[str, Any]:
         context = {"draft": state["draft"], "evidence": _store(state), "facts": state.get("facts", {}),
-                   "findings": state.get("findings", {}), "errors": state.get("errors", {})}
+                   "findings": state.get("findings", {}), "errors": state.get("errors", {}),
+                   "previous_reviews": state.get("reviews", [])}
         try:
             result = await CriticAgent().run(state["case"], ctx, context)
         except (AgentFailed, BudgetExceeded) as exc:

@@ -21,7 +21,7 @@ class LabelFinding(BaseModel):
         "other_mention", "not_mentioned", "label_not_found",
     ] = Field(description="The most prominent place the event appears, judged from the snippets")
     terms_matched: list[str] = Field(default=[], description="Search terms that matched")
-    interpretation: str = Field(max_length=700, description="1 to 3 sentences: where and how the label covers it")
+    interpretation: str = Field(max_length=1200, description="Where and how the label covers it: at most 70 words")
 
 
 INSTRUCTIONS = """
