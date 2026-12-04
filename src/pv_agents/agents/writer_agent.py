@@ -78,7 +78,13 @@ class WriterAgent(Agent[WriterDraft]):
             "findings": context["findings"], "facts": context["facts"], "errors": context["errors"],
             "valid_evidence_ids": sorted(context["known_ids"]),
         }
-        return "Draft the assessment from this evidence:\n" + json.dumps(brief, indent=1, default=str)
+        text = "Draft the assessment from this evidence:\n" + json.dumps(brief, indent=1, default=str)
+        if revise := context.get("revise"):
+            text += ("\n\nA critic reviewed your previous draft and asked for changes. Submit a revised draft "
+                     "that fixes every issue below and keeps what was right. If you are sure an issue is "
+                     "wrong, keep your text and explain why in the rationale.\n"
+                     + json.dumps(revise, indent=1, default=str))
+        return text
 
     def check(self, finding: WriterDraft, evidence: EvidenceStore, context: dict[str, Any]) -> list[str]:
         problems = super().check(finding, evidence, context)

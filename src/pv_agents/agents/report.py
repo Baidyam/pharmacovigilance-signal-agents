@@ -88,6 +88,18 @@ def to_markdown(run: RunResult, totals: dict[str, Any] | None = None) -> str:
         out += [f"{i}. {c.text} " + " ".join(f"`{e}`" for e in c.evidence_ids) for i, c in enumerate(a.claims, 1)]
         out += ["", "## Limitations", ""] + [f"- {x}" for x in a.limitations]
         out += ["", "## Recommended next step", "", a.recommended_next_step]
+    if run.reviews:
+        last = run.reviews[-1]
+        rounds = len(run.drafts) - 1
+        out += ["", "## Critic review", "",
+                f"Final verdict: **{last['verdict']}** after {rounds} revision(s). {last.get('summary', '')}"]
+        if last["verdict"] == "revise":
+            out += ["", "Unresolved issues (revision limit reached):"]
+            out += [f"- {i['claim_id'] or 'overall'} ({i['kind']}): {i['problem']}" for i in last["issues"]]
+        fixed = [i for r in run.reviews[:-1] for i in r.get("issues", [])]
+        if fixed:
+            out += ["", "Fixed after review:"] + [f"- {i['claim_id'] or 'overall'} ({i['kind']}): {i['problem']}"
+                                                 for i in fixed]
     if run.notes:
         out += ["", "## Notes", ""] + [f"- {n}" for n in run.notes]
     if run.errors:
@@ -110,6 +122,9 @@ def to_json(run: RunResult, totals: dict[str, Any] | None = None) -> str:
         "facts": run.facts,
         "errors": run.errors,
         "notes": run.notes,
+        "system": run.system,
+        "drafts": run.drafts,
+        "reviews": run.reviews,
         "evidence_ids": sorted(run.evidence.ids()),
         "totals": totals,
     }, indent=2, default=str)

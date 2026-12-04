@@ -17,6 +17,7 @@ import anyio
 from pv_agents import config
 from pv_agents.agents.base import AgentContext, Case
 from pv_agents.agents.graph import assess
+from pv_agents.agents.single_agent import assess_single
 from pv_agents.agents.report import to_json, to_markdown
 from pv_agents.agents.toolbox import Toolbox
 from pv_agents.agents.trace import RunTrace
@@ -29,14 +30,18 @@ async def run(args: argparse.Namespace) -> int:
     models: dict = {}
 
     def model_for(agent: str):
-        role = "writer" if agent == "writer" else "specialist"
+        role = agent if agent in ("writer", "critic") else "specialist"
         if role not in models:
             models[role] = get_model(role)
         return models[role]
 
     toolbox = Toolbox.stdio() if args.stdio else Toolbox()
     async with toolbox:
-        result = await assess(case, AgentContext(toolbox=toolbox, trace=trace, model_for=model_for))
+        ctx = AgentContext(toolbox=toolbox, trace=trace, model_for=model_for)
+        if args.single:
+            result = await assess_single(case, ctx)
+        else:
+            result = await assess(case, ctx, use_critic=not args.no_critic)
 
     totals = trace.totals()
     report = to_markdown(result, totals)
@@ -57,6 +62,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--brand", help="Brand name, to pick that label")
     parser.add_argument("--max-cost", type=float, default=None,
                         help=f"Stop calling models after this many dollars (default {config.max_cost_usd():.2f})")
+    parser.add_argument("--no-critic", action="store_true", help="Skip the critic review")
+    parser.add_argument("--single", action="store_true", help="Baseline: one agent with every tool, no specialists")
     parser.add_argument("--stdio", action="store_true", help="Start the MCP server as a subprocess instead of in memory")
     parser.add_argument("--log-level", default="WARNING")
     args = parser.parse_args(argv)
