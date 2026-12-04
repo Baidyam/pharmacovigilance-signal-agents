@@ -2,7 +2,15 @@ from datetime import date
 
 import httpx
 
-from pv_agents.tools.faers import event_clause, get_faers_counts, resolve_event_term, to_faers_term
+import pytest
+
+from pv_agents.tools.faers import (
+    event_clause,
+    get_co_reported_drugs,
+    get_faers_counts,
+    resolve_event_term,
+    to_faers_term,
+)
 
 DRUG = 'patient.drug.openfda.substance_name:"dapagliflozin"'
 EVENT = 'patient.reaction.reactionmeddrapt:"fournier s gangrene"'
@@ -94,3 +102,44 @@ def test_resolve_event_term_returns_none_when_no_exact_match(make_client):
     r = resolve_event_term("ketoacidosis diabetic", client=make_client(handler))
     assert r.term is None
     assert r.candidates[0].term == "DIABETIC KETOACIDOSIS"
+
+
+def test_excluded_drugs_are_left_out_of_every_count(make_client):
+    searches = []
+
+    def handler(request):
+        searches.append(request.url.params.get("search"))
+        return httpx.Response(200, json={"meta": {"results": {"total": 10}}, "results": [{}]})
+
+    result = get_faers_counts("atorvastatin", "Fournier's gangrene", exclude_drugs=["Empagliflozin", "dapagliflozin"],
+                              client=make_client(handler))
+    expected = ('NOT (patient.drug.openfda.substance_name:"dapagliflozin" OR '
+                'patient.drug.openfda.substance_name:"empagliflozin")')
+    assert len(searches) == 4 and all(s.startswith(expected) for s in searches)
+    assert result.excluded_drugs == ["dapagliflozin", "empagliflozin"]
+    assert result.evidence_id == "faers-atorvastatin-fournier-s-gangrene-excl-dapagliflozin-empagliflozin"
+
+
+def test_cannot_exclude_the_drug_being_assessed(make_client):
+    with pytest.raises(ValueError, match="drug being assessed"):
+        get_faers_counts("atorvastatin", "X", exclude_drugs=["Atorvastatin"], client=make_client(lambda r: None))
+
+
+def test_co_reported_drugs_skip_the_drug_itself(make_client):
+    both = 'patient.drug.openfda.substance_name:"atorvastatin" AND ' + EVENT
+    handler = openfda({both: 88}, counts=[
+        {"term": "ATORVASTATIN CALCIUM TRIHYDRATE", "count": 88},
+        {"term": "EMPAGLIFLOZIN", "count": 58},
+        {"term": "ATORVASTATIN", "count": 27},
+        {"term": "METFORMIN HYDROCHLORIDE", "count": 51},
+    ])
+    result = get_co_reported_drugs("Atorvastatin", "Fournier's gangrene", top_n=5, client=make_client(handler))
+    assert result.reports_with_both == 88
+    assert [(d.name, d.reports) for d in result.drugs] == [("EMPAGLIFLOZIN", 58), ("METFORMIN HYDROCHLORIDE", 51)]
+    assert result.drugs[0].share == pytest.approx(58 / 88, abs=1e-4)
+    assert result.evidence_id == "faers-coreported-atorvastatin-fournier-s-gangrene"
+
+
+def test_co_reported_drugs_with_no_reports(make_client):
+    result = get_co_reported_drugs("atorvastatin", "Fournier's gangrene", client=make_client(openfda({})))
+    assert result.reports_with_both == 0 and result.drugs == []

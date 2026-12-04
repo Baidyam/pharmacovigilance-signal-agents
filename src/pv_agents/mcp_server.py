@@ -40,6 +40,7 @@ from pydantic import Field, ValidationError
 from pv_agents import __version__
 from pv_agents.http import ApiError, CallRecord, record_calls
 from pv_agents.schemas import (
+    CoReportedDrugs,
     DisproportionalityResult,
     DrugNormalization,
     ErrorInfo,
@@ -53,7 +54,7 @@ from pv_agents.schemas import (
     TrialAdverseEvents,
     TrialSearch,
 )
-from pv_agents.tools.faers import get_faers_counts, resolve_event_term
+from pv_agents.tools.faers import get_co_reported_drugs, get_faers_counts, resolve_event_term
 from pv_agents.tools.label import find_event_in_label, get_label
 from pv_agents.tools.pubmed import build_query, fetch_abstracts, search_pubmed
 from pv_agents.tools.rxnorm import normalize_drug as rxnorm_normalize
@@ -77,6 +78,7 @@ SOURCES: dict[str, tuple[str, str | None]] = {
     "normalize_drug": ("RxNorm (NLM RxNav)", "https://rxnav.nlm.nih.gov/REST"),
     "resolve_adverse_event": ("openFDA drug event (FAERS)", "https://api.fda.gov/drug/event.json"),
     "faers_disproportionality": ("openFDA drug event (FAERS)", "https://api.fda.gov/drug/event.json"),
+    "faers_co_reported_drugs": ("openFDA drug event (FAERS)", "https://api.fda.gov/drug/event.json"),
     "compute_disproportionality": ("Local computation", None),
     "check_label_for_event": ("openFDA drug label", "https://api.fda.gov/drug/label.json"),
     "search_literature": ("PubMed (NCBI E-utilities)", "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"),
@@ -98,6 +100,9 @@ Typical order for "is there a signal for drug X and event Y?":
 3. faers_disproportionality, check_label_for_event, search_literature and
    search_clinical_trials (these are independent).
 4. get_trial_adverse_events for the largest trials with results.
+5. If the FAERS screening rule is met, faers_co_reported_drugs, then
+   faers_disproportionality again with exclude_drugs set to any drug that is on
+   a large share of the reports, to check for confounding.
 
 Cite evidence_ids for each claim. Statistics are computed by the tools; do not
 recalculate them. Never state that a drug causes an event. Read the resource
@@ -319,6 +324,10 @@ def faers_disproportionality(
     date_from: Annotated[date | None, Field(description="Earliest FAERS receive date, YYYY-MM-DD")] = None,
     date_to: Annotated[date | None, Field(description="Latest FAERS receive date, YYYY-MM-DD")] = None,
     sex: Annotated[Literal["male", "female"] | None, Field(description="Restrict to one sex, for a subgroup check")] = None,
+    exclude_drugs: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=200)]],
+        Field(max_length=10, description="Leave out every report listing any of these ingredients, to test confounding"),
+    ] = [],  # noqa: B006 - copied by pydantic per call
 ) -> ToolEnvelope[FaersDisproportionality]:
     """Count FAERS reports for a drug-event pair and compute PRR, ROR, 95% CIs and chi-square.
 
@@ -326,20 +335,27 @@ def faers_disproportionality(
     rule is met (PRR >= 2, chi-square >= 4, at least 3 cases). A met rule is a
     reason to look closer, not a conclusion: read data.limitations, especially
     confounding by co-prescribed drugs. Run it again with sex or dates to check
-    whether the result holds in subgroups.
+    whether the result holds in subgroups, or with exclude_drugs (from
+    faers_co_reported_drugs) to check whether another drug explains it: if the
+    ROR falls to about 1 once that drug's reports are left out, the signal is
+    probably confounded.
     """
     tool = "faers_disproportionality"
-    request = {"ingredient": ingredient, "event_term": event_term, "date_from": date_from, "date_to": date_to, "sex": sex}
+    request = {"ingredient": ingredient, "event_term": event_term, "date_from": date_from, "date_to": date_to,
+               "sex": sex, "exclude_drugs": exclude_drugs}
     if date_from and date_to and date_from > date_to:
         raise EnvelopeError("invalid_input", "date_from must be on or before date_to.")
     with _calls(tool) as calls:
-        counts = get_faers_counts(ingredient, event_term, date_from=date_from, date_to=date_to, sex=sex)
+        counts = get_faers_counts(ingredient, event_term, date_from=date_from, date_to=date_to, sex=sex,
+                                  exclude_drugs=exclude_drugs)
         stats = stats_compute(counts.table)
 
     result = FaersDisproportionality(
         evidence_id=counts.evidence_id, counts=counts, stats=stats, limitations=FAERS_LIMITATIONS
     )
     label = f"{counts.substance} + {counts.event_term}" + (f" ({sex})" if sex else "")
+    if counts.excluded_drugs:
+        label += f" excluding reports with {', '.join(counts.excluded_drugs)}"
     if stats.ror is None:
         summary = f"{label}: {counts.table.a} reports; ratios undefined."
     else:
@@ -347,6 +363,38 @@ def faers_disproportionality(
         summary = f"{label}: {counts.table.a:,} reports, ROR {stats.ror:.1f} ({_ci(stats.ror_ci95)}), {verdict}"
     return _envelope(tool, request, calls, data=result, summary=summary,
                      evidence_ids=[counts.evidence_id], warnings=stats.notes)
+
+
+@server.tool(title="FAERS co-reported drugs", annotations=READ_ONLY_REMOTE)
+def faers_co_reported_drugs(
+    ingredient: Ingredient,
+    event_term: Annotated[str, Field(min_length=1, max_length=200, description="Exact term from resolve_adverse_event")],
+    top_n: Annotated[int, Field(ge=1, le=25, description="How many drugs to return")] = 10,
+) -> ToolEnvelope[CoReportedDrugs]:
+    """List the other drugs most often reported together with this drug and event.
+
+    FAERS counts every drug on a report, so a drug that is often co-prescribed
+    with the real cause can show a false signal. A drug on a large share of the
+    reports (data.drugs[].share) is a candidate confounder. Test it with
+    faers_disproportionality and exclude_drugs. A high share alone proves
+    nothing: background drugs for the same disease are expected.
+    """
+    tool = "faers_co_reported_drugs"
+    with _calls(tool) as calls:
+        result = get_co_reported_drugs(ingredient, event_term, top_n=top_n)
+
+    request = {"ingredient": ingredient, "event_term": event_term, "top_n": top_n}
+    if result.reports_with_both == 0:
+        return _envelope(tool, request, calls, data=result, status="not_found", evidence_ids=[result.evidence_id],
+                         summary=f"No reports list both {result.substance} and {result.event_term}.")
+    top = ", ".join(f"{d.name} {d.share:.0%}" for d in result.drugs[:3]) or "none"
+    warnings = [f"{d.name} is on {d.share:.0%} of these reports; check whether it explains the signal."
+                for d in result.drugs if d.share >= 0.5]
+    if result.reports_with_both < 3:
+        warnings.append("Fewer than 3 reports; shares are not meaningful.")
+    return _envelope(tool, request, calls, data=result, evidence_ids=[result.evidence_id], warnings=warnings,
+                     summary=f"{result.reports_with_both:,} reports list {result.substance} and {result.event_term}; "
+                             f"most co-reported: {top}")
 
 
 @server.tool(title="Compute disproportionality", annotations=READ_ONLY_LOCAL)
@@ -535,6 +583,8 @@ Use the pv-signal tools in this order:
    search_clinical_trials. Repeat faers_disproportionality with sex="male" and
    sex="female" to see whether the result holds in both.
 3. get_trial_adverse_events for up to three of the largest trials with results.
+4. If the FAERS screening rule is met, faers_co_reported_drugs; for any drug on a
+   large share of the reports, faers_disproportionality with exclude_drugs.
 
 Each tool returns the same envelope: check status, read summary and warnings,
 and take numbers from data.

@@ -64,7 +64,7 @@ async def test_mcp_server_over_stdio():
 
     params = StdioServerParameters(command=sys.executable, args=["-m", "pv_agents.mcp_server", "--log-level", "WARNING"])
     async with Client(params) as mcp_client:
-        assert len((await mcp_client.list_tools()).tools) == 8
+        assert len((await mcp_client.list_tools()).tools) == 9
         result = await mcp_client.call_tool("normalize_drug", {"name": "Farxiga"})
         envelope = result.structured_content
         assert envelope["status"] == "ok"
