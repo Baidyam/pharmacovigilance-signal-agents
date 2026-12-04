@@ -153,6 +153,10 @@ async def evaluate(args: argparse.Namespace) -> int:
     folder.mkdir(parents=True, exist_ok=True)
     results_path = folder / "results.jsonl"
     rows = [json.loads(x) for x in results_path.read_text(encoding="utf-8").splitlines()] if results_path.exists() else []
+    if args.retry_failed:
+        # Runs with no answer (credit errors, crashes) are dropped so they run again
+        rows = [r for r in rows if r["classification"] is not None]
+        results_path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     done = {(r["case"], r["system"]) for r in rows}
     todo = [(c, s) for c in cases for s in systems if (c["id"], s) not in done]
     spent = sum(r["cost_usd"] for r in rows)
@@ -207,6 +211,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--ids", help="Comma-separated case ids, e.g. K01,C01")
     parser.add_argument("--cases", default=str(CASES))
     parser.add_argument("--resume", help="Results folder of an earlier run to continue")
+    parser.add_argument("--retry-failed", action="store_true", help="With --resume, run again the runs that failed")
     parser.add_argument("--concurrency", type=int, default=3, help="Runs at the same time")
     parser.add_argument("--max-cost-per-run", type=float, default=0.15)
     parser.add_argument("--max-total-cost", type=float, default=2.50, help="Stop starting runs after this many dollars")

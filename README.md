@@ -11,8 +11,8 @@ The tools are also published as an **MCP server**, so Claude Desktop, Claude Cod
 | Day 1 | Tools and data layer: RxNorm, FAERS, label, PubMed, statistics, cache | Done |
 | MCP | ClinicalTrials.gov tool; all tools served over MCP (stdio and HTTP) | Done |
 | Day 2 | Specialist agents, report writer, LangGraph orchestrator, trace and cost limit | Done |
-| Day 3 | Critic, revision loop, evaluation set and scoring | Next |
-| Day 4 | Streamlit UI, results write-up | |
+| Day 3 | Critic, revision loop, single-agent baseline, evaluation set and scoring | Done |
+| Day 4 | Streamlit UI, results write-up | Next |
 
 ## Design rules
 
@@ -66,6 +66,15 @@ Run the paid end-to-end test (about 1 cent):
 
 ```bash
 python -m pytest -m llm
+```
+
+Other modes: `--no-critic` skips the review, `--single` runs the single-agent baseline, `--critic-model <id>` uses a different model for the critic.
+
+Run the evaluation (28 pairs, 3 systems, about $1):
+
+```bash
+pv-eval                                  # everything; results in evals/results/<time>/
+pv-eval --systems critic --ids K01,C01   # a subset
 ```
 
 Run every tool for one drug-event pair, with no model involved:
@@ -185,12 +194,12 @@ The server reads `.env` from the project folder. If a client cannot find it, set
 START -> normalize --(drug or event not found)--> END
              |
              +--> FAERS Analyst ----+
-             +--> Label Agent ------+--> Report Writer --> END
-             +--> Literature Agent -+
-             +--> Trials Agent -----+
+             +--> Label Agent ------+--> Report Writer --> Critic --(approve, or 2 revisions)--> END
+             +--> Literature Agent -+         ^              |
+             +--> Trials Agent -----+         +---revise-----+
 ```
 
-**Who decides what.** The flow between agents is fixed in code (a LangGraph graph): every assessment needs all four sources, the same process must run every time, and the specialists do not depend on each other, so they run in parallel. Inside each step, the model decides which tools to call and what the results mean.
+**Who decides what.** The flow between agents is fixed in code (a LangGraph graph): every assessment needs all four sources, the same process must run every time, and the specialists do not depend on each other, so they run in parallel. Inside each step, the model decides which tools to call and what the results mean. The only loop is writer and critic, and it is capped at 2 revisions.
 
 | Agent | Tools (through MCP) | What the model judges | What code checks |
 |---|---|---|---|
@@ -199,8 +208,11 @@ START -> normalize --(drug or event not found)--> END
 | Literature Agent | `search_literature` | Study type, relevance and direction of each paper | Every paper returned must be classified |
 | Trials Agent | `search_clinical_trials`, `get_trial_adverse_events` | Which trials to open; drug vs comparator arm; whether counts can say anything | A trial can only be compared after its adverse events were fetched |
 | Report Writer | none | Classification and cited claims, weighing the sources | Classification rules (an event on the label cannot be a new signal); every citation exists |
+| Critic | none | Does each claim match the evidence it cites; numbers; classification; unexplained conflicts; causal wording | A verdict must match its issues; keyword flags point it at likely wrong citations and causal wording |
 
 **How an agent runs** (`agents/base.py`). The model must call a tool on every turn, so it cannot end with free text. Its final answer is a call to `submit_finding`, whose arguments must match a Pydantic type. Code then checks the answer: every cited `evidence_id` was really returned by a tool in that conversation, plus the agent's own rules. A rejected answer goes back to the model with the reasons. Turns and tool calls are capped per agent.
+
+**The critic** (`agents/critic_agent.py`). Code can check that a cited ID exists, but not that it supports the claim. In an early run the writer wrote "no papers were found" and cited the label: a real ID, the wrong source. The critic reads each claim next to a summary of its cited evidence. It marks each issue `must_fix` or `minor`; only must-fix issues send the draft back, and a re-review checks whether they were fixed rather than starting over. Two problems found while building it, both common with critic agents: a critic that raises every point it can think of never approves (fixed with severity and re-review rules), and a writer asked to explain itself grows past its length limits (fixed with limits in words and rejection messages that give the actual length).
 
 **Numbers never come from the model.** The report's evidence section is filled by code from the tool results (`facts`). The model writes judgments and wording.
 
