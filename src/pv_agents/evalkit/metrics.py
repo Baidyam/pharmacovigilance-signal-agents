@@ -20,6 +20,8 @@ from collections import Counter, defaultdict
 from typing import Any, Iterable, Sequence
 
 SIGNAL = frozenset({"known_signal", "possible_new_signal"})
+# Triage view: insufficient_evidence means "a person reviews it", so it is flagged too
+FLAGGED = SIGNAL | {"insufficient_evidence"}
 CLASSES = ("known_signal", "possible_new_signal", "no_signal", "insufficient_evidence")
 
 
@@ -78,6 +80,20 @@ def binary(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
             "accuracy": rate(tp + tn, len(answered)),
             "sensitivity": sens, "specificity": spec, "ppv": ppv, "npv": npv,
             "f1": f1, "mcc": mcc, "balanced_accuracy": balanced}
+
+
+def triage(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Signal detection when insufficient_evidence goes to a human reviewer.
+
+    Sensitivity: real signals that reach a person (flagged as a signal or as
+    needs review). Specificity: negatives closed without review (no_signal).
+    """
+    answered = [r for r in rows if r["classification"] is not None]
+    pos = [r for r in answered if is_signal(r["expected"])]
+    neg = [r for r in answered if not is_signal(r["expected"])]
+    return {"sensitivity": rate(sum(r["classification"] in FLAGGED for r in pos), len(pos)),
+            "specificity": rate(sum(r["classification"] not in FLAGGED for r in neg), len(neg)),
+            "review_rate": rate(sum(r["classification"] == "insufficient_evidence" for r in answered), len(answered))}
 
 
 def accuracy(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:

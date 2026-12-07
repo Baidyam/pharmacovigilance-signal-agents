@@ -78,15 +78,16 @@ TRIAL = TrialSummary(evidence_id="nct-NCT01730534", nct_id="NCT01730534", title=
                      sponsor="AZ", conditions=[], interventions=[])
 
 
-def fake_counts(ingredient, event, date_from=None, date_to=None, sex=None, exclude_drugs=()):
+def fake_counts(ingredient, event, date_from=None, date_to=None, sex=None, exclude_drugs=(), also_terms=()):
     excl = f"-excl-{'-'.join(sorted(exclude_drugs))}" if exclude_drugs else ""
-    return FaersCounts(evidence_id="faers-x-y" + (f"-{sex}" if sex else "") + excl, substance=ingredient,
-                       event_term=event, date_from=date_from, date_to=date_to, total_reports=100_000,
-                       drug_reports=1_000, event_reports=120, table=Table2x2(a=20, b=980, c=100, d=98_900),
-                       excluded_drugs=sorted(exclude_drugs), searches={})
+    plus = f"-plus-{'-'.join(also_terms)}" if also_terms else ""
+    return FaersCounts(evidence_id="faers-x-y" + plus + (f"-{sex}" if sex else "") + excl, substance=ingredient,
+                       event_term=event, also_terms=list(also_terms), date_from=date_from, date_to=date_to,
+                       total_reports=100_000, drug_reports=1_000, event_reports=120,
+                       table=Table2x2(a=20, b=980, c=100, d=98_900), excluded_drugs=sorted(exclude_drugs), searches={})
 
 
-def fake_co_reported(ingredient, event, top_n=10):
+def fake_co_reported(ingredient, event, top_n=10, also_terms=()):
     return CoReportedDrugs(evidence_id="faers-coreported-x-y", substance=ingredient, event_term=event,
                            reports_with_both=88, search="",
                            drugs=[CoReportedDrug(name="EMPAGLIFLOZIN", reports=58, share=0.659),
@@ -184,7 +185,7 @@ async def test_envelope_contents_per_tool(fakes):
     assert "warnings_and_cautions" in env.summary
 
     env = await call("search_literature", {"ingredient": "dapagliflozin", "event": "x", "abstract_chars": 100})
-    assert env.evidence_ids == ["pmid-111"] and env.data["papers"][0]["evidence_id"] == "pmid-111"
+    assert env.evidence_ids == ["pubmed-search-dapagliflozin-x", "pmid-111"] and env.data["papers"][0]["evidence_id"] == "pmid-111"
     assert env.data["papers"][0]["abstract"].endswith("[...]")
 
     env = await call("get_trial_adverse_events", {"nct_id": "nct01730534", "terms": ["necrotizing fasciitis"]})

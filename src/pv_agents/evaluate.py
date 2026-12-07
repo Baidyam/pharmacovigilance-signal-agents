@@ -7,7 +7,8 @@ Systems:
 
 Case sets (--cases, comma-separated names or paths):
     dev         evals/cases.json: 28 pairs the system was designed on
-    heldout     evals/heldout.json: 42 pairs from the OMOP and EU-ADR reference sets, never tuned on
+    heldout     evals/heldout.json: 42 pairs from the OMOP and EU-ADR reference sets (validation since version 3)
+    test        evals/test.json: 42 fresh OMOP / EU-ADR pairs, no drug shared with the other sets
     robustness  evals/robustness.json: dev cases asked another way (brand name, other wording)
 
     pv-eval                                            # dev set, all three systems
@@ -47,7 +48,8 @@ from pv_agents.llm import model_factory
 
 CASES = config.PROJECT_ROOT / "evals" / "cases.json"
 CASE_SETS = {"dev": CASES, "heldout": config.PROJECT_ROOT / "evals" / "heldout.json",
-             "robustness": config.PROJECT_ROOT / "evals" / "robustness.json"}
+             "robustness": config.PROJECT_ROOT / "evals" / "robustness.json",
+             "test": config.PROJECT_ROOT / "evals" / "test.json"}
 RESULTS = config.PROJECT_ROOT / "evals" / "results"
 SYSTEMS = ("single", "multi", "critic")
 SYSTEM_NAMES = {"single": "Single agent", "multi": "Multi-agent", "critic": "Multi-agent + critic"}
@@ -240,7 +242,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="pv-eval", description="Score the systems on the reference set.")
     parser.add_argument("--systems", default=",".join(SYSTEMS), help="Comma-separated: single,multi,critic")
     parser.add_argument("--ids", help="Comma-separated case ids, e.g. K01,C01")
-    parser.add_argument("--cases", default="dev", help="Case sets: dev, heldout, robustness, or paths")
+    parser.add_argument("--cases", default="dev", help="Case sets: dev, heldout, test, robustness, or paths")
     parser.add_argument("--repeats", type=int, default=1, help="Runs per case, to measure stability")
     parser.add_argument("--repeat-systems", help="Systems that get the extra repeats (default: all)")
     parser.add_argument("--resume", help="Results folder of an earlier run to continue")

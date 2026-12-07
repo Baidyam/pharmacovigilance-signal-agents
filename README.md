@@ -13,6 +13,7 @@ The tools are also published as an **MCP server**, so Claude Desktop, Claude Cod
 | Day 2 | Specialist agents, report writer, LangGraph orchestrator, trace and cost limit | Done |
 | Day 3 | Critic, revision loop, single-agent baseline, evaluation set and scoring | Done |
 | Eval v2 | Held-out benchmark (OMOP / EU-ADR), signal metrics with confidence intervals, significance tests, repeats, robustness, faithfulness and relevancy judge | Done |
+| Fixes v3 | Fixes from the held-out error analysis; fresh test set; needs-review triage metrics | Done |
 | Day 4 | Streamlit UI, results write-up | Next |
 
 ## Design rules
@@ -263,7 +264,7 @@ The event is too rare for trials of this size to detect, and FAERS reporting may
 
 ## Evaluation
 
-Two rounds. **Version 1** (December 4) measured accuracy on the 28 development pairs and drove the first fixes. **Version 2** (December 7) is the full evaluation: a held-out benchmark the system was never tuned on, signal-detection metrics with confidence intervals, significance tests, repeated runs, robustness, and checks of the claims and literature by code and by an independent model.
+Three rounds. **Version 1** (December 4) measured accuracy on the 28 development pairs and drove the first fixes. **Version 2** (December 7) is the full evaluation: a held-out benchmark the system was never tuned on, signal-detection metrics with confidence intervals, significance tests, repeated runs, robustness, and checks of the claims and literature by code and by an independent model. **Version 3** (December 7) fixed the causes of the held-out misses and scored the result on a fresh test set.
 
 ### Evaluation design
 
@@ -272,7 +273,8 @@ Two rounds. **Version 1** (December 4) measured accuracy on the 28 development p
 | Set | Cases | Source | Purpose |
 |---|---|---|---|
 | Development (`evals/cases.json`) | 28 | Hand-built from current FDA labels: 12 known signals, 3 confounded controls, 10 negative controls, 3 possible new signals | Designing and debugging. The fixes were made on these, so results here are optimistic. |
-| **Held-out** (`evals/heldout.json`) | 42 | Published pharmacovigilance reference sets: **OMOP** (Ryan et al. 2013) and **EU-ADR** (Coloma et al. 2013), from the OHDSI MethodEvaluation package. 21 positive and 21 negative controls over 9 outcomes (liver injury, myocardial infarction, kidney injury, GI bleeding, anaphylaxis, agranulocytosis, aplastic anaemia, rhabdomyolysis, SJS) | The real test. Drawn with a fixed seed by `evals/build_heldout.py`; no development drug is reused; never used to tune anything. |
+| **Held-out** (`evals/heldout.json`) | 42 | Published pharmacovigilance reference sets: **OMOP** (Ryan et al. 2013) and **EU-ADR** (Coloma et al. 2013), from the OHDSI MethodEvaluation package. 21 positive and 21 negative controls over 9 outcomes (liver injury, myocardial infarction, kidney injury, GI bleeding, anaphylaxis, agranulocytosis, aplastic anaemia, rhabdomyolysis, SJS) | The real test in version 2. Drawn with a fixed seed by `evals/build_heldout.py`; no development drug is reused. Its misses were studied after version 2, so since version 3 it is a **validation set**. |
+| **Test** (`evals/test.json`) | 42 | A fresh draw from the same OMOP / EU-ADR reference sets (seed 7), 21 positive and 21 negative controls | The honest score since version 3. No drug shared with the development or held-out sets; never looked at while fixing. |
 | Robustness (`evals/robustness.json`) | 10 | Development cases asked another way: a brand name (Lipitor, Ozempic) or other wording ("suicidal thoughts") | Does the answer depend on how the question is asked? |
 
 **Systems**: single agent, multi-agent, multi-agent + critic; all Claude Haiku 5.5 with the same tools and rules.
@@ -295,6 +297,65 @@ Two rounds. **Version 1** (December 4) measured accuracy on the 28 development p
 | Operations | Cost and time per run, mean and 95th percentile; failure rate | Trace |
 
 **The judge.** The main judge is `openai/gpt-5.4-mini` (`MODEL_JUDGE`), a different family from the Claude agents so it does not grade text written by its own kind. It sees only the cited evidence, not its own knowledge, and follows a written rubric. A second judge (`google/gemini-3.8-flash`) regrades a sample of 25 reports, and 30 claims are written to `human_review.csv` for a person to label: a judge is a model too, and its verdicts mean little until its agreement with people is known.
+
+### Version 3: fixes from the held-out errors, scored on a fresh test set (December 7)
+
+Version 2 showed the multi-agent system missing 6 of 21 real signals on the held-out set. We read every miss, found the causes, fixed them, and then scored the result on a **new test set** drawn afterwards. Looking at the held-out misses means the held-out set is no longer unseen, so it now serves as a **validation set** (to check the fixes and catch regressions). The fresh test set gives the honest score. This is the usual train / validation / test split.
+
+**What caused the misses, and the fix for each**
+
+| # | Cause found in the held-out misses | Example | Fix |
+|---|---|---|---|
+| 1 | Label matching was all-or-nothing: a broader or equivalent label term was either missed or a different event was accepted | tenofovir: label says "hepatotoxicity", case asks "drug-induced liver injury" | The Label Agent states a **match type** (exact, synonym, broader term that includes the event, narrower form, different event). Only the first four count as "on the label"; code rejects the rest |
+| 2 | A labelled event was downgraded because FAERS was weak | enalaprilat + MI: on the label, 0 FAERS reports, answered no signal | **On the label means known signal**, whatever FAERS shows. Enforced by the writer's checks |
+| 3 | Excluding co-reported drugs left a handful of reports, which was then called confounding | etodolac + AKI: 141 reports down to 12 | Confounding is "likely" only if **at least 10 reports and a quarter of the original** remain; otherwise "possible" |
+| 4 | FAERS counted one term, while reports split the event across equivalent terms | "acute myocardial infarction" vs "myocardial infarction" | FAERS counts a **group of equivalent terms** (up to 5), resolved in the first step; code checks the agent used it |
+| 5 | The wrong label was read | aspirin checked against a combination product (Excedrin) | Label search prefers a **single-ingredient** label |
+| 6 | Unsure cases were closed as "no signal"; the critic made this worse | 9 of 21 positives ended as insufficient evidence with the critic | `insufficient_evidence` now means **"needs human review"**; when unsure between no signal and review, choose review. New **triage metrics** count review as flagged |
+| 7 | "PubMed returned no papers" had nothing to cite | | Every search has its own **evidence ID** (`pubmed-search-...`, `trials-search-...`) |
+| 8 | No unseen data left after the error analysis | | A **fresh test set**: 42 new OMOP / EU-ADR pairs (seed 7), no drug shared with the development or held-out sets (`evals/test.json`) |
+
+The single-agent baseline received the same rules, so the comparison stays fair.
+
+**Fresh test set (42 new pairs, never looked at)**: run `20261207-fix-v3-test`
+
+| Measure | Single agent | Multi-agent (fixed) |
+|---|---|---|
+| **Correct** | 83% (35/42; 69–92) | **93%** (39/42; 81–98) |
+| **Sensitivity** (signals flagged) | 85% (17/20; 64–95) | **90%** (19/21; 71–97) |
+| Specificity | 86% (18/21; 65–95) | **95%** (20/21; 77–99) |
+| F1 / MCC | 0.85 / 0.71 | **0.93 / 0.86** |
+| Triage sensitivity (signal or needs review) | 100% (20/20) | 100% (21/21) |
+| **Sent to human review** | 15% (6/41) | **38%** (16/42) |
+| Claims whose numbers match the evidence (code) | 89% | **99%** |
+| Claims supported by their evidence (judge, 32 of 42 reports) | not judged | 81% supported, 18% partly, 1% not |
+| Cost / time per run | $0.006, 12 s | $0.011, 19 s |
+
+McNemar: the multi-agent system was right on 4 cases the single agent missed and wrong on none it got right (p = 0.125, not significant with 42 cases).
+
+**Validation: the old held-out set, multi-agent before and after the fixes**: run `20261207-fix-v3-validation`
+
+| Measure | Version 2 | Version 3 |
+|---|---|---|
+| Correct | 81% (34/42) | **88%** (37/42) |
+| **Sensitivity** | 71% (15/21) | **95%** (20/21) |
+| Specificity | **90%** (19/21) | 81% (17/21) |
+| Sent to human review | 17% (7/42) | 40% (17/42) |
+
+- **Fixed (6 of the 9 held-out misses):** tenofovir, enalaprilat, etodolac, chlorothiazide, fenoprofen (now known signals) and adenosine (now sent for review instead of a false new signal). Levetiracetam on the development set is fixed too.
+- **Still wrong:** orlistat + AKI (called known; the reference says negative) and aspirin + anaphylaxis (now "needs review" rather than "no signal": the aspirin label words it as a severe allergic reaction with shock, not "anaphylaxis", which is the event-wording gap below).
+- **New errors:** three held-out negatives are now flagged (paromomycin, sotalol, propafenone), and on the development set ciprofloxacin + retinal detachment is called known. Three development negatives (levothyroxine, montelukast, amlodipine) went to "needs review", which the development set does not accept, so development accuracy fell from 96% to 86%.
+
+**What version 3 shows**
+
+1. **The safety metric improved, on data the fixes never saw.** Sensitivity on the fresh test set is 90%, and every real signal (21 of 21) either was flagged or reached a person.
+2. **The price is reviewer workload.** About 4 in 10 cases now go to human review, against about 1 in 6 before. Most are negative controls with too little evidence either way. That is the right direction for screening, where a missed signal is the costly error, but the review rate is now the number to bring down.
+3. **The multi-agent design now leads the single agent** on every correctness measure on the fresh test set, and its claims carry the right numbers far more often (99% vs 89%). With 42 cases the difference is not statistically significant.
+4. **Fixes moved errors as well as removing them.** Seven validation cases were fixed and seven got worse. Only a validation set and a separate test set make this visible.
+
+**Spend for version 3:** $1.81 (trial $0.08, validation $0.76, test $0.70, judge $0.27). To save credit, the critic and repeated runs were not rerun, and the judge stopped at its cost cap after 32 of 42 test reports.
+
+**Next:** bring down the review rate without losing sensitivity (for example, close a case as no signal when FAERS is clearly below the screening rule, the event is off the label and the literature is empty); add a synonym map for event wording; rerun the critic under the new rules; and a larger test set for statistical power.
 
 ### Results (version 2)
 
@@ -466,9 +527,9 @@ Results, per-run rows and the scored summary are in `evals/results/<run>/`. Trac
 - **Trial reporting thresholds.** Non-serious trial events are listed only above a frequency threshold (often 5%), so a missing term is not a zero.
 - FAERS shows reporting disproportionality, not incidence or causation.
 - **Model judgment varies.** The same input can lead to different tool choices between runs; classifications are mostly stable, but not always.
-- **Synonyms can be too broad.** An agent looking for an event on the label may accept a related but different term (12 cases in the version 2 evaluation).
+- **Synonyms can be too broad.** An agent looking for an event on the label may accept a related but different term. Since version 3 it must state a match type, which code checks, but the type is still the model's judgment (4 test cases rested on terms the agent added).
+- **Many cases go to human review.** In version 3, about 40% of cases are `insufficient_evidence`, mostly negative controls.
 - **Event wording.** The event must map to a term FAERS uses; everyday wording ("suicidal thoughts") can stop a run.
-- **Empty searches have no evidence ID**, so a claim that nothing was found cannot cite its source.
 - **The judge is unvalidated against people** until the human labels are in; two judges agree only moderately (kappa 0.53).
 - **The reference sets date from 2013.** Labels and evidence have changed since for some held-out pairs.
 
@@ -509,7 +570,8 @@ src/pv_agents/
     text.py         event term matching shared by label and trials
 evals/
   cases.json        development set (28)
-  heldout.json      held-out set from OMOP / EU-ADR (42); build_heldout.py rebuilds it
+  heldout.json      held-out set from OMOP / EU-ADR (42), validation since version 3; build_heldout.py rebuilds it
+  test.json         fresh test set from OMOP / EU-ADR (42), no shared drugs: build_heldout.py --set test --seed 7
   robustness.json   development cases asked another way (10)
   results/<run>/    results.jsonl, judgments.jsonl, report.md, metrics.json, human_review.csv
 scripts/

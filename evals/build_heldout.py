@@ -20,15 +20,20 @@ Scoring: a positive control is answered correctly by known_signal or
 possible_new_signal (a signal was flagged); a negative control by no_signal or
 insufficient_evidence. This is the binary view used in signal detection research.
 
+A second, fresh draw (--set test) uses another seed and leaves out every
+drug already in the earlier sets, so it stays untouched after the held-out set
+was used for error analysis.
+
     uv pip install pyreadr pandas
-    python evals/build_heldout.py path/to/omopReferenceSet.rda path/to/euadrReferenceSet.rda
+    python evals/build_heldout.py OMOP.rda EUADR.rda                               # evals/heldout.json
+    python evals/build_heldout.py OMOP.rda EUADR.rda --set test --seed 7 --exclude evals/heldout.json
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import random
-import sys
 from pathlib import Path
 
 import anyio
@@ -90,11 +95,12 @@ async def usable(toolbox, trace, drug: str, event: str) -> str | None:
     return None if label.status == "not_found" else ingredient
 
 
-async def build(omop_path: str, euadr_path: str) -> list[dict]:
+async def build(omop_path: str, euadr_path: str, seed: int = SEED, skip_drugs: frozenset[str] = frozenset(),
+                prefix: str = "H") -> list[dict]:
     from pv_agents.agents.toolbox import Toolbox
     from pv_agents.agents.trace import RunTrace
 
-    rng = random.Random(SEED)
+    rng = random.Random(seed)
     plan = [("OMOP", read_rda(omop_path), OMOP_OUTCOMES, 4), ("EU-ADR", read_rda(euadr_path), EUADR_OUTCOMES, 1)]
     cases, used = [], set()
     trace = RunTrace("heldout", "build")
@@ -112,7 +118,7 @@ async def build(omop_path: str, euadr_path: str) -> list[dict]:
                         if name in NOT_A_DRUG_OR_WITHDRAWN:
                             continue
                         ingredient = await usable(toolbox, trace, name, event)
-                        if not ingredient or (ingredient, event) in used:
+                        if not ingredient or ingredient in skip_drugs or (ingredient, event) in used:
                             continue
                         used.add((ingredient, event))
                         taken += 1
@@ -129,26 +135,35 @@ async def build(omop_path: str, euadr_path: str) -> list[dict]:
                     if taken < per_group:
                         print(f"  only {taken} usable for {outcome} / {truth}", flush=True)
     for i, c in enumerate(cases, 1):
-        c["id"] = f"H{i:02d}"
+        c["id"] = f"{prefix}{i:02d}"
     return [{"id": c.pop("id"), **c} for c in cases]
 
 
 def main() -> None:
-    if len(sys.argv) != 3:
-        sys.exit(__doc__)
-    cases = anyio.run(build, sys.argv[1], sys.argv[2])
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("omop")
+    parser.add_argument("euadr")
+    parser.add_argument("--set", default="heldout", choices=["heldout", "test"])
+    parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument("--exclude", nargs="*", default=[], help="Case files whose drugs must not be reused")
+    args = parser.parse_args()
+    skip = frozenset(c["drug"] for f in args.exclude for c in json.loads(Path(f).read_text(encoding="utf-8"))["cases"])
+    prefix = "T" if args.set == "test" else "H"
+    cases = anyio.run(build, args.omop, args.euadr, args.seed, skip, prefix)
+    what = ("Fresh test set, drawn after the held-out set was used for error analysis: new seed, and no drug "
+            "from the development or held-out sets. Never looked at while fixing the system."
+            if args.set == "test" else "Held-out test set. Never used to design or tune the system.")
     out = {
-        "set": "heldout",
-        "description": "Held-out test set: drug-outcome pairs from the OMOP and EU-ADR reference sets "
-                       "(OHDSI MethodEvaluation, Apache 2.0). Never used to design or tune the system. "
-                       "Built by evals/build_heldout.py with a fixed seed.",
+        "set": args.set,
+        "description": f"{what} Drug-outcome pairs from the OMOP and EU-ADR reference sets "
+                       f"(OHDSI MethodEvaluation, Apache 2.0), built by evals/build_heldout.py with seed {args.seed}.",
         "scoring": "Binary: positive controls are correct when a signal is flagged (known_signal or "
                    "possible_new_signal); negative controls when it is not (no_signal or insufficient_evidence).",
         "caveat": "The reference sets date from 2013. Labels and evidence have changed since for some pairs.",
         "cases": cases,
     }
-    (ROOT / "heldout.json").write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"{len(cases)} cases written to evals/heldout.json")
+    (ROOT / f"{args.set}.json").write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"{len(cases)} cases written to evals/{args.set}.json")
 
 
 if __name__ == "__main__":

@@ -102,6 +102,19 @@ async def normalize_case(case: Case, ctx: AgentContext) -> tuple[Case | None, li
     else:
         case.event_term = data["candidates"][0]["term"]
         notes.append(f"No exact FAERS term for {case.event!r}; used the closest stored term {case.event_term}.")
+
+    # Synonyms that are FAERS terms themselves are counted with the event: reporters
+    # code the same event differently (MYOCARDIAL INFARCTION / ACUTE MYOCARDIAL INFARCTION)
+    for synonym in case.synonyms:
+        if len(case.faers_terms) == 5:
+            break
+        found = await ctx.toolbox.call("resolve_adverse_event", {"event": synonym}, agent="orchestrator",
+                                       trace=ctx.trace)
+        term = (found.data or {}).get("term") if found.status == "ok" else None
+        if term and term != case.event_term and term not in case.faers_terms:
+            case.faers_terms.append(term)
+    if case.faers_terms:
+        notes.append(f"FAERS counts {case.event_term} together with {', '.join(case.faers_terms)}.")
     return case, notes, None
 
 

@@ -68,6 +68,28 @@ def event_clause(term: str) -> str:
     return f'{EVENT_FIELD}.exact:"{term}"'
 
 
+MAX_ALSO_TERMS = 5
+
+
+def _event_group(term: str, also_terms: Sequence[str]) -> tuple[list[str], str]:
+    """The event term plus equivalent terms, and one openFDA clause matching any of them.
+
+    FAERS reporters code the same event under different preferred terms
+    (MYOCARDIAL INFARCTION and ACUTE MYOCARDIAL INFARCTION). Counting a group of
+    equivalent terms, as MedDRA groupings do, avoids missing most reports.
+    """
+    extra = []
+    for t in also_terms:
+        ft = to_faers_term(t)
+        if ft and ft != term and ft not in extra:
+            extra.append(ft)
+    if len(extra) > MAX_ALSO_TERMS:
+        raise ValueError(f"Give at most {MAX_ALSO_TERMS} also_terms.")
+    if not extra:
+        return [], event_clause(term)
+    return extra, "(" + " OR ".join(event_clause(t) for t in [term, *extra]) + ")"
+
+
 def _query(client: HttpClient, params: dict) -> dict | None:
     return client.get_json(
         "openfda_event", EVENT_URL, params, secret_params=_secret(), min_interval=MIN_INTERVAL, not_found_ok=True
@@ -130,6 +152,7 @@ def get_faers_counts(
     date_to: date | None = None,
     sex: Literal["male", "female"] | None = None,
     exclude_drugs: Sequence[str] = (),
+    also_terms: Sequence[str] = (),
     client: HttpClient | None = None,
 ) -> FaersCounts:
     """Count FAERS reports for a drug-event pair and return the 2x2 table.
@@ -138,7 +161,8 @@ def get_faers_counts(
     should be an exact FAERS term from ``resolve_event_term``. ``sex`` restricts
     every count to one sex, for a subgroup check. ``exclude_drugs`` leaves out
     every report that lists any of those drugs, to test whether a co-reported
-    drug explains the signal.
+    drug explains the signal. ``also_terms`` are equivalent FAERS terms counted
+    together with ``event`` (a report with any of them counts once).
     """
     client = client or default_client()
     substance = _clean(substance).lower()
@@ -156,7 +180,7 @@ def get_faers_counts(
         base.append("NOT (" + " OR ".join(_drug_clause(x) for x in excluded) + ")")
 
     drug_clause = _drug_clause(substance)
-    ev_clause = event_clause(term)
+    extra, ev_clause = _event_group(term, also_terms)
 
     total = _total(client, base)
     n_drug = _total(client, base + [drug_clause])
@@ -167,11 +191,13 @@ def get_faers_counts(
     if min(b, c, d) < 0:
         raise ApiError(f"Inconsistent openFDA counts: N={total}, drug={n_drug}, event={n_event}, both={a}")
 
-    suffix = (f"-{sex}" if sex else "") + (f"-excl-{'-'.join(_slug(x) for x in excluded)}" if excluded else "")
+    suffix = (f"-plus-{'-'.join(_slug(x) for x in extra)}" if extra else "") + (f"-{sex}" if sex else "") \
+        + (f"-excl-{'-'.join(_slug(x) for x in excluded)}" if excluded else "")
     return FaersCounts(
         evidence_id=f"faers-{_slug(substance)}-{_slug(term)}{suffix}",
         substance=substance,
         event_term=term,
+        also_terms=extra,
         date_from=date_from,
         date_to=date_to,
         total_reports=total,
@@ -189,7 +215,7 @@ def get_faers_counts(
 
 
 def get_co_reported_drugs(
-    substance: str, event: str, top_n: int = 10, client: HttpClient | None = None
+    substance: str, event: str, top_n: int = 10, also_terms: Sequence[str] = (), client: HttpClient | None = None
 ) -> CoReportedDrugs:
     """The drugs most often listed on reports that have both ``substance`` and ``event``.
 
@@ -199,7 +225,8 @@ def get_co_reported_drugs(
     client = client or default_client()
     substance = _clean(substance).lower()
     term = to_faers_term(event)
-    search = f"{_drug_clause(substance)} AND {event_clause(term)}"
+    extra, ev_clause = _event_group(term, also_terms)
+    search = f"{_drug_clause(substance)} AND {ev_clause}"
     both = _total(client, [search])
 
     drugs: list[CoReportedDrug] = []
@@ -214,7 +241,8 @@ def get_co_reported_drugs(
                 break
 
     return CoReportedDrugs(
-        evidence_id=f"faers-coreported-{_slug(substance)}-{_slug(term)}",
+        evidence_id=f"faers-coreported-{_slug(substance)}-{_slug(term)}"
+                    + (f"-plus-{'-'.join(_slug(x) for x in extra)}" if extra else ""),
         substance=substance,
         event_term=term,
         reports_with_both=both,

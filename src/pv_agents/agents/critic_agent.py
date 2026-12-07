@@ -63,14 +63,20 @@ For the draft as a whole:
   reviewer's next step is left out. Not every trial or paper needs a claim.
 
 The classification rules, applied in this order:
-1. If the FAERS Analyst found confounding likely (by co-reported drugs, or by
+1. If the event is on the label (facts.label.how_listed is a warning,
+   precaution, contraindication or adverse reactions), the answer is
+   known_signal, whatever FAERS shows. Do not ask for anything else.
+2. If the FAERS Analyst found confounding likely (by co-reported drugs, or by
    indication when an active comparator shows a similar ROR), FAERS does not
    support an association even though the crude screening rule is met.
    no_signal (or insufficient_evidence) is then correct unless literature
    consistently supports it or trials show more events on the drug. Mixed
    literature or case reports alone do not make a new signal.
-2. known_signal needs the event on the label; possible_new_signal needs it off.
+3. possible_new_signal needs the event off the label.
 Do not ask for a different classification unless these rules are broken.
+This is screening: a missed signal costs more than a false alarm. Never push
+a draft from a signal toward insufficient_evidence or no_signal because the
+evidence is imperfect; insufficient_evidence already means "a person reviews it".
 
 auto_flags are hints from simple code checks. Confirm or dismiss each.
 
@@ -102,6 +108,8 @@ def auto_flags(draft: WriterDraft) -> list[str]:
     flags = []
     for claim in draft.claims:
         prefixes = {e.split("-")[0] + "-" for e in claim.evidence_ids}
+        # A search result covers its source too ("no papers found" cites pubmed-search-...)
+        prefixes |= {"pmid-" for p in prefixes if p == "pubmed-"} | {"nct-" for p in prefixes if p == "trials-"}
         for prefix, pattern in _SOURCE_HINTS.items():
             if pattern.search(claim.text) and prefix not in prefixes:
                 flags.append(f"{claim.id}: mentions {pattern.search(claim.text).group(0)!r} "  # type: ignore[union-attr]

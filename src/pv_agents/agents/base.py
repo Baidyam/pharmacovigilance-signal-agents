@@ -58,6 +58,7 @@ class Case(BaseModel):
     ingredient: str = ""
     brand: str | None = None
     event_term: str = ""  # exact FAERS term
+    faers_terms: list[str] = []  # equivalent FAERS terms from the synonyms, counted with event_term
 
 
 # --- Evidence store -------------------------------------------------------------------
@@ -172,7 +173,7 @@ class Agent(Generic[F]):
         return spec
 
     async def run(self, case: Case, ctx: AgentContext, context: dict[str, Any] | None = None) -> AgentResult[F]:
-        context = context or {}
+        context = {**(context or {}), "case": case}  # checks may need the case
         evidence = EvidenceStore()
         model = ctx.model_for(self.name).bind_tools(
             ctx.toolbox.specs(self.tools) + [self._submit_spec()], tool_choice="any"

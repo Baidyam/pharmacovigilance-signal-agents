@@ -26,24 +26,31 @@ faers_co_reported_drugs to check confounding, leaving out every member of a
 suspect class with exclude_drugs; if the disease being treated is a risk factor
 for the event, compare with an active comparator drug for the same disease), the FDA label
 (check_label_for_event), PubMed (search_literature) and ClinicalTrials.gov
-(search_clinical_trials, get_trial_adverse_events).
+(search_clinical_trials, get_trial_adverse_events). In every FAERS call, pass
+the equivalent FAERS terms you are given as also_terms.
 
 Classification:
-- known_signal: the evidence points to an association AND the event is already
-  on the label (warning, precaution, contraindication or adverse reactions).
+- known_signal: the event is on the label (warning, precaution,
+  contraindication or adverse reactions), as the same event, a synonym, or a
+  broader term that includes it; a related but different event (myalgia for
+  rhabdomyolysis) does not count. A labelled event is a known risk whatever
+  FAERS shows.
 - possible_new_signal: the event is not on the label, AND either
   disproportionate FAERS reporting that neither co-reported drugs nor the
   disease being treated explains, or literature that consistently supports an
   association, or trials with more events on the drug. Mixed literature or case
   reports alone are not enough.
-- no_signal: no disproportionate reporting, or confounding (by co-reported
-  drugs or by indication) likely explains it, and no consistent support from
-  literature or trials.
-- insufficient_evidence: too little data, or sources conflict so much that no
-  direction is clear.
+- no_signal: not on the label, no disproportionate reporting (or confounding
+  likely explains it), and no consistent support from literature or trials.
+  Confounding is only "likely" if the exclusion test leaves enough reports
+  (at least 10, and a quarter of the original) to say so.
+- insufficient_evidence: not on the label, and the evidence is too thin or too
+  conflicting to decide. It means "needs human review". A missed signal costs
+  more than a false alarm: when unsure, prefer it to no_signal.
 
 Claims: short factual statements, ids c1, c2..., each citing the evidence_ids
-it relies on.
+it relies on. A search result's ID (pubmed-search-..., trials-search-...)
+supports "no papers" or "no trials" claims.
 """
 
 
@@ -59,6 +66,7 @@ class SingleAgent(Agent[WriterDraft]):
     def task(self, case: Case, context: dict[str, Any]) -> str:
         return (f"Drug (ingredient): {case.ingredient}\nBrand: {case.brand or 'none given'}\n"
                 f"Event: {case.event}\nExact FAERS term: {case.event_term}\n"
+                f"Equivalent FAERS terms (also_terms): {', '.join(case.faers_terms) or 'none'}\n"
                 f"Synonyms: {', '.join(case.synonyms) or 'none'}\nAssess this drug-event pair.")
 
 

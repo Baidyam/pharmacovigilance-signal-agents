@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import logging
 import sys
 import time
@@ -328,6 +329,11 @@ def faers_disproportionality(
         list[Annotated[str, Field(min_length=1, max_length=200)]],
         Field(max_length=10, description="Leave out every report listing any of these ingredients, to test confounding"),
     ] = [],  # noqa: B006 - copied by pydantic per call
+    also_terms: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=200)]],
+        Field(max_length=5, description="Equivalent FAERS terms counted together with event_term "
+                                        "(a report with any of them counts once)"),
+    ] = [],  # noqa: B006 - copied by pydantic per call
 ) -> ToolEnvelope[FaersDisproportionality]:
     """Count FAERS reports for a drug-event pair and compute PRR, ROR, 95% CIs and chi-square.
 
@@ -342,18 +348,19 @@ def faers_disproportionality(
     """
     tool = "faers_disproportionality"
     request = {"ingredient": ingredient, "event_term": event_term, "date_from": date_from, "date_to": date_to,
-               "sex": sex, "exclude_drugs": exclude_drugs}
+               "sex": sex, "exclude_drugs": exclude_drugs, "also_terms": also_terms}
     if date_from and date_to and date_from > date_to:
         raise EnvelopeError("invalid_input", "date_from must be on or before date_to.")
     with _calls(tool) as calls:
         counts = get_faers_counts(ingredient, event_term, date_from=date_from, date_to=date_to, sex=sex,
-                                  exclude_drugs=exclude_drugs)
+                                  exclude_drugs=exclude_drugs, also_terms=also_terms)
         stats = stats_compute(counts.table)
 
     result = FaersDisproportionality(
         evidence_id=counts.evidence_id, counts=counts, stats=stats, limitations=FAERS_LIMITATIONS
     )
-    label = f"{counts.substance} + {counts.event_term}" + (f" ({sex})" if sex else "")
+    label = f"{counts.substance} + {counts.event_term}" + (f" or {', '.join(counts.also_terms)}" if counts.also_terms else "") \
+        + (f" ({sex})" if sex else "")
     if counts.excluded_drugs:
         label += f" excluding reports with {', '.join(counts.excluded_drugs)}"
     if stats.ror is None:
@@ -370,6 +377,11 @@ def faers_co_reported_drugs(
     ingredient: Ingredient,
     event_term: Annotated[str, Field(min_length=1, max_length=200, description="Exact term from resolve_adverse_event")],
     top_n: Annotated[int, Field(ge=1, le=25, description="How many drugs to return")] = 10,
+    also_terms: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=200)]],
+        Field(max_length=5, description="Equivalent FAERS terms counted together with event_term "
+                                        "(a report with any of them counts once)"),
+    ] = [],  # noqa: B006 - copied by pydantic per call
 ) -> ToolEnvelope[CoReportedDrugs]:
     """List the other drugs most often reported together with this drug and event.
 
@@ -381,9 +393,9 @@ def faers_co_reported_drugs(
     """
     tool = "faers_co_reported_drugs"
     with _calls(tool) as calls:
-        result = get_co_reported_drugs(ingredient, event_term, top_n=top_n)
+        result = get_co_reported_drugs(ingredient, event_term, top_n=top_n, also_terms=also_terms)
 
-    request = {"ingredient": ingredient, "event_term": event_term, "top_n": top_n}
+    request = {"ingredient": ingredient, "event_term": event_term, "top_n": top_n, "also_terms": also_terms}
     if result.reports_with_both == 0:
         return _envelope(tool, request, calls, data=result, status="not_found", evidence_ids=[result.evidence_id],
                          summary=f"No reports list both {result.substance} and {result.event_term}.")
@@ -472,11 +484,17 @@ def search_literature(
             p.model_copy(update={"abstract": _trim(p.abstract, abstract_chars)})
             for p in fetch_abstracts(found.pmids)
         ]
-    result = LiteratureSearch(query=query, total_count=found.total_count, papers=papers)
+    result = LiteratureSearch(evidence_id=f"pubmed-search-{_id_slug(ingredient)}-{_id_slug(event)}",
+                              query=query, total_count=found.total_count, papers=papers)
     warnings = [] if papers else ["No papers found. Absence of literature is weak evidence either way."]
+    # The search has its own ID, so "no papers were found" can be cited
     return _envelope(tool, request, calls, data=result, warnings=warnings,
-                     evidence_ids=[p.evidence_id for p in papers],
+                     evidence_ids=[result.evidence_id, *(p.evidence_id for p in papers)],
                      summary=f"{found.total_count} PubMed paper(s) for {ingredient} + {event}; returned {len(papers)}")
+
+
+def _id_slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60]
 
 
 def _trim(text: str, limit: int) -> str:
@@ -505,13 +523,15 @@ def search_clinical_trials(
     with _calls(tool) as calls:
         result = search_trials(ingredient, condition=condition, with_results_only=with_results_only,
                                max_results=max_results)
+    result = result.model_copy(update={"evidence_id": f"trials-search-{_id_slug(ingredient)}"
+                                                      + (f"-{_id_slug(condition)}" if condition else "")})
     kind = "trial(s) with posted results" if with_results_only else "trial(s)"
     summary = f"{result.total_count} {kind} for {ingredient}; returned {len(result.trials)}"
     if result.trials:
         top = result.trials[0]
         summary += f", largest {top.nct_id} (n={top.enrollment})"
     return _envelope(tool, request, calls, data=result, summary=summary,
-                     evidence_ids=[t.evidence_id for t in result.trials],
+                     evidence_ids=[result.evidence_id, *(t.evidence_id for t in result.trials)],
                      warnings=[] if result.trials else ["No trials found."])
 
 

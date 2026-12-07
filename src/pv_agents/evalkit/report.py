@@ -22,7 +22,10 @@ from pv_agents.evalkit.judge import HUMAN_FILE, load_judgments
 
 SYSTEMS = ("single", "multi", "critic")
 NAMES = {"single": "Single agent", "multi": "Multi-agent", "critic": "Multi-agent + critic"}
-SET_NAMES = {"dev": "Development set (designed on)", "heldout": "Held-out set (OMOP / EU-ADR, never tuned on)"}
+SET_NAMES = {"dev": "Development set (designed on)",
+             "heldout": "Held-out set (OMOP / EU-ADR; used for error analysis after version 2, so now a validation set)",
+             "test": "Fresh test set (OMOP / EU-ADR, new draw, never looked at)"}
+SCORED_SETS = ("dev", "heldout", "test")
 VERDICTS = ("supported", "partially_supported", "not_supported")
 
 
@@ -67,11 +70,12 @@ def load_human(folder: Path) -> list[dict[str, str]]:
 
 
 def correctness(rows: list[dict[str, Any]], systems: list[str], out: list[str], data: dict[str, Any]) -> None:
-    for set_name in [s for s in ("dev", "heldout") if any(r["set"] == s for r in rows)]:
+    for set_name in [s for s in SCORED_SETS if any(r["set"] == s for r in rows)]:
         rs = {s: [r for r in rows if r["set"] == set_name and r["system"] == s and r["rep"] == 0] for s in systems}
         n = max(len(v) for v in rs.values())
         out += ["", f"### {SET_NAMES[set_name]}: {n} cases", ""]
         b = {s: M.binary(v) for s, v in rs.items()}
+        tri = {s: M.triage(v) for s, v in rs.items()}
         acc = {s: M.accuracy(v) for s, v in rs.items()}
         data.setdefault("correctness", {})[set_name] = {s: {"accuracy": acc[s], **{k: b[s][k] for k in (
             "sensitivity", "specificity", "ppv", "npv", "f1", "mcc", "balanced_accuracy", "coverage")}} for s in systems}
@@ -85,7 +89,13 @@ def correctness(rows: list[dict[str, Any]], systems: list[str], out: list[str], 
             ["MCC", *[_num(b[s]["mcc"]) for s in systems]],
             ["Balanced accuracy", *[_pct(b[s]["balanced_accuracy"]) for s in systems]],
             ["Answered (coverage)", *[M.fmt_rate(b[s]["coverage"], ci=False) for s in systems]],
+            ["Triage sensitivity (signal or needs review)", *[M.fmt_rate(tri[s]["sensitivity"]) for s in systems]],
+            ["Triage specificity (closed as no signal)", *[M.fmt_rate(tri[s]["specificity"]) for s in systems]],
+            ["Sent to human review (insufficient evidence)", *[M.fmt_rate(tri[s]["review_rate"], ci=False)
+                                                              for s in systems]],
         ]
+        for s in systems:
+            data["correctness"][set_name][s]["triage"] = tri[s]
         if set_name == "dev":
             table.insert(1, ["Exactly the expected class", *[M.fmt_rate(M.rate(sum(r["exact"] for r in rs[s]),
                                                                                 len(rs[s]))) for s in systems]])
@@ -120,7 +130,7 @@ def significance(rows: list[dict[str, Any]], systems: list[str], out: list[str],
     pairs = [(a, b) for a, b in (("single", "multi"), ("multi", "critic"), ("single", "critic"))
              if a in systems and b in systems]
     table = []
-    for set_name in ("dev", "heldout"):
+    for set_name in SCORED_SETS:
         set_rows = [r for r in rows if r["set"] == set_name]
         for a, b in pairs:
             t = M.mcnemar(M.paired(set_rows, a, b))
@@ -134,7 +144,7 @@ def significance(rows: list[dict[str, Any]], systems: list[str], out: list[str],
 
 def stability(rows: list[dict[str, Any]], systems: list[str], out: list[str], data: dict[str, Any]) -> None:
     table = []
-    for set_name in ("dev", "heldout"):
+    for set_name in SCORED_SETS:
         for s in systems:
             c = M.consistency([r for r in rows if r["set"] == set_name and r["system"] == s])
             if not c["groups"]:
@@ -380,7 +390,7 @@ def build(folder: Path) -> tuple[str, dict[str, Any]]:
     judge_reliability(arts, judgments, human, out, data)
     out += ["", "## 9. Cost and latency", ""]
     cost(rows, judgments, systems, out, data)
-    misses = [r for r in rows if r["rep"] == 0 and r["set"] in ("dev", "heldout") and not r["correct"]]
+    misses = [r for r in rows if r["rep"] == 0 and r["set"] in SCORED_SETS and not r["correct"]]
     if misses:
         out += ["", "## 10. Misses", ""] + _table(
             ["Case", "System", "Pair", "Expected", "Answered"],
