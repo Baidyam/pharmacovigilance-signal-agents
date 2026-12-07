@@ -18,7 +18,7 @@ from pv_agents import config
 from pv_agents.agents.base import AgentContext, Case
 from pv_agents.agents.graph import assess
 from pv_agents.agents.single_agent import assess_single
-from pv_agents.agents.report import to_json, to_markdown
+from pv_agents.agents.report import save_run, to_markdown
 from pv_agents.agents.toolbox import Toolbox
 from pv_agents.agents.trace import RunTrace
 from pv_agents.llm import model_factory
@@ -37,11 +37,8 @@ async def run(args: argparse.Namespace) -> int:
         else:
             result = await assess(case, ctx, use_critic=not args.no_critic)
 
-    totals = trace.totals()
-    report = to_markdown(result, totals)
-    path = trace.save()
-    path.with_suffix(".md").write_text(report, encoding="utf-8")
-    path.with_suffix(".json").write_text(to_json(result, totals), encoding="utf-8")
+    path = save_run(result, trace)
+    report = path.with_suffix(".md").read_text(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     print(report)
     print(f"Saved: {path.with_suffix('.md').name}, .json and .jsonl trace in {path.parent}")

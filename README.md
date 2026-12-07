@@ -2,7 +2,9 @@
 
 A multi-agent system for pharmacovigilance signal assessment. Ask "Is there a safety signal for drug X and event Y?" and specialist agents gather FAERS statistics, label status, published literature and clinical trial results in parallel. A critic agent then checks every claim against that evidence before a cited report is written. The system supports a human safety reviewer; it never asserts causality.
 
-The tools are also published as an **MCP server**, so Claude Desktop, Claude Code, LangGraph or any other MCP client can use them directly.
+The tools are also published as an **MCP server**, so Claude Desktop, Claude Code, LangGraph or any other MCP client can use them directly. A **Streamlit app** shows the agents at work and the evaluation results.
+
+**Project summary** (problem, design, results, lessons): [`docs/project-summary.md`](docs/project-summary.md).
 
 ## Status
 
@@ -14,7 +16,7 @@ The tools are also published as an **MCP server**, so Claude Desktop, Claude Cod
 | Day 3 | Critic, revision loop, single-agent baseline, evaluation set and scoring | Done |
 | Eval v2 | Held-out benchmark (OMOP / EU-ADR), signal metrics with confidence intervals, significance tests, repeats, robustness, faithfulness and relevancy judge | Done |
 | Fixes v3 | Fixes from the held-out error analysis; fresh test set; needs-review triage metrics | Done |
-| Day 4 | Streamlit UI, results write-up | Next |
+| Day 4 | Streamlit app, project summary | Done |
 
 ## Design rules
 
@@ -43,7 +45,7 @@ Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/). If the project sits 
 
 ```bash
 uv venv ~/.venvs/pv-multi-agent
-uv pip install --python ~/.venvs/pv-multi-agent -e ".[dev]"
+uv pip install --python ~/.venvs/pv-multi-agent -e ".[dev,ui]"
 ```
 
 Run the offline unit tests (no network):
@@ -89,6 +91,21 @@ python scripts/demo_tools.py "Farxiga" "Fournier's gangrene" --synonym "necrotiz
 ```
 
 API responses are cached in `~/.cache/pv-signal-agents` (change it with `PV_CACHE_DIR`).
+
+## Streamlit app
+
+```bash
+pv-ui          # opens http://localhost:8501
+```
+
+| Page | What it shows | Cost |
+|---|---|---|
+| **Assess a pair** | Enter a drug and an event (or pick an example), choose the system and a cost limit, and watch each agent's tool calls as they happen. The result: the classification in plain words (known signal, possible new signal, no signal, needs human review), the rationale, and four tabs: each claim with the evidence it cites (summaries and links to PubMed and ClinicalTrials.gov); the evidence by source with a FAERS table; what each agent did and what it cost; the full report with downloads | About 1 cent a run; the run stops at the limit set on the page |
+| **Saved runs** | Any earlier run from the app or `pv-assess`, opened from `runs/` | Free |
+| **Evaluation results** | Correctness, sensitivity, specificity, review rate and cost for every system and version, computed from `evals/results/`, plus the full reports | Free |
+| **How it works** | The pipeline in short | Free |
+
+Without `OPENROUTER_API_KEY` the app still opens: new runs are switched off, and the other pages work. The page code is in `src/pv_agents/ui/app.py`; the data it shows comes from `ui/data.py`, which is tested offline (`tests/test_ui.py`, including every page through Streamlit's app tester).
 
 ## MCP server
 
@@ -546,6 +563,9 @@ src/pv_agents/
   llm.py            chat model per agent role, through OpenRouter
   cli.py            pv-assess command
   evaluate.py       pv-eval: runs the systems on the case sets
+  ui/
+    app.py          pv-ui: the Streamlit app
+    data.py         what the app shows: saved runs, trace, FAERS table, evaluation table
   evalkit/
     metrics.py      sensitivity, specificity, Wilson intervals, McNemar, kappa, stability
     checks.py       code checks: numbers in claims, process steps
@@ -574,6 +594,8 @@ evals/
   test.json         fresh test set from OMOP / EU-ADR (42), no shared drugs: build_heldout.py --set test --seed 7
   robustness.json   development cases asked another way (10)
   results/<run>/    results.jsonl, judgments.jsonl, report.md, metrics.json, human_review.csv
+docs/
+  project-summary.md  problem, design, results and lessons in two pages
 scripts/
   demo_tools.py     every tool for one pair, no model
   mcp_smoke.py      every tool through the MCP server over stdio

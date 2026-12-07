@@ -7,9 +7,11 @@ results; the narrative and claims come from the writer and were checked.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 from pv_agents.agents.graph import RunResult
+from pv_agents.agents.trace import RunTrace
 
 DISCLAIMER = ("Screening aid for a human safety reviewer. Disproportionality, case reports and trial counts "
               "do not establish causation.")
@@ -69,6 +71,40 @@ def _trials(f: dict[str, Any]) -> list[str]:
     return lines
 
 
+def evidence_sections(facts: dict[str, Any], errors: dict[str, str]) -> dict[str, list[str]]:
+    """Markdown lines per source (faers, label, literature, trials), from the code-computed facts."""
+    sections = {"faers": _faers, "label": _label, "literature": _literature, "trials": _trials}
+    out: dict[str, list[str]] = {}
+    for name, render in sections.items():
+        if name in facts:
+            out[name] = render(facts[name])
+        elif name in errors:
+            out[name] = [f"**{name.title()}**: not available ({errors[name]})"]
+    return out
+
+
+def evidence_index(run: RunResult) -> dict[str, dict[str, Any]]:
+    """What each evidence ID is, so a reader can see what a claim rests on."""
+    out: dict[str, dict[str, Any]] = {}
+    for eid, records in run.evidence.items.items():
+        e = records[-1]
+        data = e.data if isinstance(e.data, dict) else {}
+        url = (f"https://pubmed.ncbi.nlm.nih.gov/{data['pmid']}/" if data.get("pmid")
+               else f"https://clinicaltrials.gov/study/{data['nct_id']}" if data.get("nct_id") else "")
+        out[eid] = {"tool": e.tool, "summary": e.summary, "source": e.source, "data_as_of": e.data_as_of,
+                    "title": data.get("title") or "", "url": url}
+    return out
+
+
+def save_run(run: RunResult, trace: RunTrace, folder: Path | None = None) -> Path:
+    """Save the trace (.jsonl), the report (.md) and the record (.json); returns the .json path."""
+    totals = trace.totals()
+    path = trace.save(folder)
+    path.with_suffix(".md").write_text(to_markdown(run, totals), encoding="utf-8")
+    path.with_suffix(".json").write_text(to_json(run, totals), encoding="utf-8")
+    return path.with_suffix(".json")
+
+
 def to_markdown(run: RunResult, totals: dict[str, Any] | None = None) -> str:
     case = run.case
     out = [f"# Signal assessment: {case.ingredient or case.drug} + {case.event}", ""]
@@ -86,12 +122,8 @@ def to_markdown(run: RunResult, totals: dict[str, Any] | None = None) -> str:
         out += ["**No assessment:** the report writer did not finish. Evidence gathered so far is below.", ""]
 
     out += ["## Evidence", ""]
-    sections = {"faers": _faers, "label": _label, "literature": _literature, "trials": _trials}
-    for name, render in sections.items():
-        if name in run.facts:
-            out += render(run.facts[name])
-        elif name in run.errors:
-            out.append(f"**{name.title()}**: not available ({run.errors[name]})")
+    for lines in evidence_sections(run.facts, run.errors).values():
+        out += lines
     out.append("")
 
     if a:
@@ -141,5 +173,6 @@ def to_json(run: RunResult, totals: dict[str, Any] | None = None) -> str:
         "drafts": run.drafts,
         "reviews": run.reviews,
         "evidence_ids": sorted(run.evidence.ids()),
+        "evidence": evidence_index(run),
         "totals": totals,
     }, indent=2, default=str)
