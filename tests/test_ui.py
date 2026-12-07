@@ -90,4 +90,5 @@ def test_every_page_renders_without_error(runs_dir, page):
     at.sidebar.radio[0].set_value(page).run()
     assert not at.exception, at.exception
     if page == "Saved runs":
-        assert any("KNOWN SIGNAL" in m.value for m in at.markdown)
+        # The verdict card is HTML (st.html)
+        assert any("KNOWN SIGNAL" in h.proto.body for h in at.get("html"))

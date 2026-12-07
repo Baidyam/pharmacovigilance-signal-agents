@@ -210,3 +210,103 @@ def eval_table(results_dir: Path = RESULTS_DIR) -> list[dict[str, Any]]:
 
 def report_path(folder: str, results_dir: Path = RESULTS_DIR) -> Path:
     return results_dir / folder / "report.md"
+
+
+def eval_points(results_dir: Path = RESULTS_DIR) -> list[dict[str, Any]]:
+    """Long-form rates for the comparison chart: one row per version, set, system and measure, with its interval."""
+    measures = {"Correct": None, "Sensitivity": "sensitivity", "Specificity": "specificity",
+                "Sent to review": "review_rate"}
+    rows = []
+    for version, folder, sets in EVAL_RUNS:
+        path = results_dir / folder / "results.jsonl"
+        if not path.exists():
+            continue
+        results = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+        for set_name in sets:
+            for system in ("single", "multi", "critic"):
+                rs = [r for r in results if r.get("set", "dev") == set_name and r["system"] == system
+                      and r.get("rep", 0) == 0]
+                if not rs:
+                    continue
+                b, t = M.binary(rs), M.triage(rs)
+                for name, key in measures.items():
+                    r = (M.rate(sum(bool(x["correct"]) for x in rs), len(rs)) if key is None
+                         else t[key] if key == "review_rate" else b[key])
+                    if not r["n"]:
+                        continue
+                    rows.append({"version": version, "set": SET_LABELS.get(set_name, set_name),
+                                 "system": SYSTEM_LABELS.get(system, system), "measure": name,
+                                 "value": r["value"], "lo": r["lo"], "hi": r["hi"], "k": r["k"], "n": r["n"]})
+    return rows
+
+
+# --- Live pipeline and timeline ------------------------------------------------------------------
+
+STAGES = {
+    "multi": ["normalize", "faers", "label", "literature", "trials", "writer"],
+    "critic": ["normalize", "faers", "label", "literature", "trials", "writer", "critic"],
+    "single": ["normalize", "single"],
+}
+STAGE_NAMES = {"normalize": "Normalise", "faers": "FAERS analyst", "label": "Label agent",
+               "literature": "Literature agent", "trials": "Trials agent", "writer": "Report writer",
+               "critic": "Critic", "single": "Single agent"}
+STAGE_JOBS = {"normalize": "Drug to ingredient, event to FAERS terms", "faers": "Disproportionality and confounding",
+              "label": "Where the label lists the event", "literature": "PubMed papers, read and labelled",
+              "trials": "Trial arms with the event", "writer": "Classification and cited claims",
+              "critic": "Checks each claim against its evidence", "single": "Every tool, one agent"}
+
+
+def pipeline_state(events: list[dict[str, Any]], system: str) -> dict[str, dict[str, Any]]:
+    """Each stage's state (waiting, working, done, failed), tool calls so far and latest action."""
+    stages = STAGES.get(system, STAGES["multi"])
+    state = {s: {"state": "waiting", "tools": 0, "detail": ""} for s in stages}
+    for e in events:
+        agent = "normalize" if e.get("agent") == "orchestrator" else e.get("agent")
+        if agent not in state:
+            continue
+        st = state[agent]
+        if e["kind"] == "step":
+            msg = e.get("message", "")
+            if msg == "started" or agent == "normalize":
+                st["state"] = "working"
+            elif msg == "finished":
+                st["state"] = "done"
+            elif msg.startswith(("failed", "gave up")):
+                st["state"], st["detail"] = "failed", msg
+            elif msg.startswith("answer rejected"):
+                st["detail"] = "answer sent back by code checks"
+        elif e["kind"] == "tool":
+            st["tools"] += 1
+            st["detail"] = (e.get("summary") or e["tool"])[:90]
+            if agent == "normalize":
+                st["state"] = "working"
+    # Normalising has no "finished" step: it is done once any later stage has started
+    if state["normalize"]["state"] == "working" and any(
+            v["state"] != "waiting" for k, v in state.items() if k != "normalize"):
+        state["normalize"]["state"] = "done"
+    return state
+
+
+def timeline_spans(events: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Agent working spans (start to finish) and tool-call marks, for the timeline chart."""
+    open_at: dict[str, float] = {}
+    spans, marks = [], []
+    for e in events:
+        agent = "normalize" if e.get("agent") == "orchestrator" else e.get("agent", "")
+        name = STAGE_NAMES.get(agent, agent)
+        if e["kind"] == "step" and e.get("message") == "started":
+            open_at[agent] = e["t"]
+        elif e["kind"] == "step" and e.get("message", "").startswith(("finished", "failed", "gave up")):
+            start = open_at.pop(agent, e["t"])
+            spans.append({"agent": name, "start": start, "end": e["t"], "seconds": round(e["t"] - start, 1)})
+        elif e["kind"] == "tool":
+            marks.append({"agent": name, "t": e["t"], "tool": e["tool"], "status": e.get("status", ""),
+                          "summary": (e.get("summary") or "")[:120]})
+    return spans, marks
+
+
+def claim_source(evidence_id: str) -> str:
+    """Which source an evidence ID comes from, for filtering claims."""
+    prefix = evidence_id.split("-", 1)[0]
+    return {"faers": "FAERS", "label": "Label", "pmid": "Literature", "pubmed": "Literature",
+            "nct": "Trials", "trials": "Trials"}.get(prefix, "Other")

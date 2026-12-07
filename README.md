@@ -105,6 +105,8 @@ pv-ui          # opens http://localhost:8501
 | **Evaluation results** | Correctness, sensitivity, specificity, review rate and cost for every system and version, computed from `evals/results/`, plus the full reports | Free |
 | **How it works** | The pipeline in short | Free |
 
+**Look and interaction.** A warm neutral theme with serif headings and one clay accent (`.streamlit/config.toml`, `ui/style.py`). While a run works, a pipeline diagram shows each agent waiting, working (pulsing) or done, with a cost meter and the latest tool calls. Results open on a verdict card, then tiles for what each source found; claims can be filtered by source and each opens its evidence in a popover; an interactive timeline shows the agents working in parallel; the evaluation page has a dot-and-interval chart you can switch by measure and system, with a table view.
+
 Without `OPENROUTER_API_KEY` the app still opens: new runs are switched off, and the other pages work. The page code is in `src/pv_agents/ui/app.py`; the data it shows comes from `ui/data.py`, which is tested offline (`tests/test_ui.py`, including every page through Streamlit's app tester).
 
 ## MCP server
