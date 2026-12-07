@@ -17,13 +17,13 @@ from pv_agents.agents.base import Agent, Case, EvidenceStore
 class TrialComparison(BaseModel):
     evidence_id: str = Field(description="nct-... from get_trial_adverse_events")
     outcome: Literal["more_on_drug", "similar", "fewer_on_drug", "not_reported", "no_comparator"]
-    note: str = Field(max_length=250, description="Arms and counts in words, e.g. '4/8574 on drug vs 5/8569 on placebo'")
+    note: str = Field(max_length=500, description="Arms and counts, e.g. '4/8574 on drug vs 5/8569 on placebo': at most 30 words")
 
 
 class TrialsFinding(BaseModel):
     trials: list[TrialComparison] = Field(description="Each trial whose adverse events you checked")
     overall: Literal["higher_on_drug", "no_difference", "too_rare_to_tell", "not_reported", "no_trials"]
-    interpretation: str = Field(max_length=900, description="2 to 4 sentences for a safety reviewer")
+    interpretation: str = Field(max_length=1500, description="2 to 4 sentences for a safety reviewer, at most 100 words")
 
 
 INSTRUCTIONS = """

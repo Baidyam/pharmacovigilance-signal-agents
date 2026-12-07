@@ -11,8 +11,8 @@ The tools are also published as an **MCP server**, so Claude Desktop, Claude Cod
 | Day 1 | Tools and data layer: RxNorm, FAERS, label, PubMed, statistics, cache | Done |
 | MCP | ClinicalTrials.gov tool; all tools served over MCP (stdio and HTTP) | Done |
 | Day 2 | Specialist agents, report writer, LangGraph orchestrator, trace and cost limit | Done |
-| Day 3 | Critic, revision loop, evaluation set and scoring | Next |
-| Day 4 | Streamlit UI, results write-up | |
+| Day 3 | Critic, revision loop, single-agent baseline, evaluation set and scoring | Done |
+| Day 4 | Streamlit UI, results write-up | Next |
 
 ## Design rules
 
@@ -66,6 +66,15 @@ Run the paid end-to-end test (about 1 cent):
 
 ```bash
 python -m pytest -m llm
+```
+
+Other modes: `--no-critic` skips the review, `--single` runs the single-agent baseline, `--critic-model <id>` uses a different model for the critic.
+
+Run the evaluation (28 pairs, 3 systems, about $1):
+
+```bash
+pv-eval                                  # everything; results in evals/results/<time>/
+pv-eval --systems critic --ids K01,C01   # a subset
 ```
 
 Run every tool for one drug-event pair, with no model involved:
@@ -185,12 +194,12 @@ The server reads `.env` from the project folder. If a client cannot find it, set
 START -> normalize --(drug or event not found)--> END
              |
              +--> FAERS Analyst ----+
-             +--> Label Agent ------+--> Report Writer --> END
-             +--> Literature Agent -+
-             +--> Trials Agent -----+
+             +--> Label Agent ------+--> Report Writer --> Critic --(approve, or 2 revisions)--> END
+             +--> Literature Agent -+         ^              |
+             +--> Trials Agent -----+         +---revise-----+
 ```
 
-**Who decides what.** The flow between agents is fixed in code (a LangGraph graph): every assessment needs all four sources, the same process must run every time, and the specialists do not depend on each other, so they run in parallel. Inside each step, the model decides which tools to call and what the results mean.
+**Who decides what.** The flow between agents is fixed in code (a LangGraph graph): every assessment needs all four sources, the same process must run every time, and the specialists do not depend on each other, so they run in parallel. Inside each step, the model decides which tools to call and what the results mean. The only loop is writer and critic, and it is capped at 2 revisions.
 
 | Agent | Tools (through MCP) | What the model judges | What code checks |
 |---|---|---|---|
@@ -199,8 +208,11 @@ START -> normalize --(drug or event not found)--> END
 | Literature Agent | `search_literature` | Study type, relevance and direction of each paper | Every paper returned must be classified |
 | Trials Agent | `search_clinical_trials`, `get_trial_adverse_events` | Which trials to open; drug vs comparator arm; whether counts can say anything | A trial can only be compared after its adverse events were fetched |
 | Report Writer | none | Classification and cited claims, weighing the sources | Classification rules (an event on the label cannot be a new signal); every citation exists |
+| Critic | none | Does each claim match the evidence it cites; numbers; classification; unexplained conflicts; causal wording | A verdict must match its issues; keyword flags point it at likely wrong citations and causal wording |
 
 **How an agent runs** (`agents/base.py`). The model must call a tool on every turn, so it cannot end with free text. Its final answer is a call to `submit_finding`, whose arguments must match a Pydantic type. Code then checks the answer: every cited `evidence_id` was really returned by a tool in that conversation, plus the agent's own rules. A rejected answer goes back to the model with the reasons. Turns and tool calls are capped per agent.
+
+**The critic** (`agents/critic_agent.py`). Code can check that a cited ID exists, but not that it supports the claim. In an early run the writer wrote "no papers were found" and cited the label: a real ID, the wrong source. The critic reads each claim next to a summary of its cited evidence. It marks each issue `must_fix` or `minor`; only must-fix issues send the draft back, and a re-review checks whether they were fixed rather than starting over. Two problems found while building it, both common with critic agents: a critic that raises every point it can think of never approves (fixed with severity and re-review rules), and a writer asked to explain itself grows past its length limits (fixed with limits in words and rejection messages that give the actual length).
 
 **Numbers never come from the model.** The report's evidence section is filled by code from the tool results (`facts`). The model writes judgments and wording.
 
@@ -233,7 +245,7 @@ Retrieved November 2026. Counts change as the sources grow.
 | Farxiga + Fournier's gangrene | known signal | Checked confounding (signal held), found the event in Warnings and Precautions, classified 11 papers, compared 3 trials | $0.011 to $0.014 |
 | atorvastatin + Fournier's gangrene | no signal | Found SGLT2 inhibitors on most reports; excluding them dropped the ROR to 0.7 | $0.010 |
 
-Runs vary in detail (which drugs the FAERS Analyst chooses to exclude, for example), but the classifications have been stable.
+Runs vary in detail (which drugs the FAERS Analyst chooses to exclude, for example). See the evaluation below for results over 28 pairs.
 
 **Sources that disagree.** In the three largest dapagliflozin trials with results, the event was no more common on the drug than on placebo:
 
@@ -245,6 +257,98 @@ Runs vary in detail (which drugs the FAERS Analyst chooses to exclude, for examp
 
 The event is too rare for trials of this size to detect, and FAERS reporting may have been stimulated by the 2018 FDA warning. Weighing evidence like this is the critic agent's job.
 
+## Evaluation
+
+**Reference set** (`evals/cases.json`): 28 drug-event pairs with known answers.
+
+| Category | Cases | Example | Expected |
+|---|---|---|---|
+| Known signals | 12 | dapagliflozin + Fournier's gangrene | known_signal |
+| Confounded controls | 3 | atorvastatin + Fournier's gangrene | no_signal |
+| Negative controls | 10 | levothyroxine + Stevens-Johnson syndrome | no_signal |
+| Possible new signals | 3 | semaglutide + optic ischaemic neuropathy (on the EU label since 2025, not the US label) | possible_new_signal |
+
+Label status was read from the current FDA label and checked against the snippet. Where a careful reviewer could reasonably answer differently (thin data, mixed literature), `acceptable` also allows `insufficient_evidence`.
+
+**Systems compared**, all on Claude Haiku 5.5 with the same tools, normalization, classification rules and citation check:
+
+- **Single agent**: one agent with every tool
+- **Multi-agent**: four specialists in parallel, then the writer
+- **Multi-agent + critic**: the same, plus the critic with up to 2 revisions
+
+### Results
+
+Run `20261204-173622` (after the fixes below), 84 runs, $1.20 in total:
+
+| Measure | Single agent | Multi-agent | Multi-agent + critic |
+|---|---|---|---|
+| **Classification correct** | 79% (22/28) | **96% (27/28)** | **96% (27/28)** |
+| Exactly the expected class | 79% | **89%** | 68% |
+| Known signals | 83% (10/12) | 100% | 100% |
+| Confounded controls | 67% (2/3) | 100% | 100% |
+| Negative controls | 80% (8/10) | 100% | 90% |
+| Possible new signals | 67% (2/3) | 67% | 100% |
+| Label status correct | 79% | 89% | 86% |
+| Runs with no valid answer | 5 | 0 | 0 |
+| Cost per case | $0.013 | **$0.011** | $0.019 |
+| Time per case | 22 s | 18 s | 40 s |
+
+### Before and after the fixes
+
+The evaluation was run twice on the same 28 cases: once on the first version (`20261204-165146`, "before"), and again after fixing what that run exposed (`20261204-173622`, "after").
+
+**Classification correct, all 28 cases:**
+
+| System | Before | After | Change |
+|---|---|---|---|
+| Single agent | 75% (21/28) | 79% (22/28) | +4 points |
+| Multi-agent | 68% (19/28) | **96% (27/28)** | +28 points |
+| Multi-agent + critic | 71% (20/28) | **96% (27/28)** | +25 points |
+
+In the first run, 6 multi-agent runs (P01–P03, with and without the critic) stopped because the OpenRouter account ran out of credit, so they count as misses. A fairer comparison leaves out those 3 cases:
+
+**Classification correct, the 25 cases every system completed in both runs:**
+
+| System | Before | After | Change |
+|---|---|---|---|
+| Single agent | 72% (18/25) | 80% (20/25) | +8 points |
+| Multi-agent | 76% (19/25) | **100% (25/25)** | +24 points |
+| Multi-agent + critic | 80% (20/25) | **96% (24/25)** | +16 points |
+
+**By category (before → after):**
+
+| Category | Single agent | Multi-agent | Multi-agent + critic |
+|---|---|---|---|
+| Known signals (12) | 11 → 10 | 11 → 12 | 12 → 12 |
+| Confounded controls (3) | 2 → 2 | 2 → 3 | 2 → 3 |
+| Negative controls (10) | 5 → 8 | 6 → 10 | 6 → 9 |
+| Possible new signals (3) | 3 → 2 | 0 → 2 (credit) | 0 → 3 (credit) |
+| Runs with no valid answer | 1 → 5 | 4 → 0 | 3 → 0 |
+| Cost per case | $0.007 → $0.013 | $0.009 → $0.011 | $0.015 → $0.019 |
+
+Most of the gain came from the **negative and confounded controls**: the first version called too many harmless pairs signals.
+
+### What we fixed
+
+The first run's misses showed four failure modes. Each fix is in code or in the agents' instructions, and is covered by a test.
+
+1. **Confounding by indication.** metformin + Fournier's gangrene stayed disproportionate (ROR 6.6) even with every SGLT2 inhibitor left out: diabetes itself is a risk factor for the event. The FAERS Analyst now compares against an **active comparator** (another drug for the same disease) when the disease could explain the event, and code rejects a comparator that is the drug itself. It also leaves out whole drug classes, not single members, when it checks co-reported drugs.
+2. **A loose definition of "possible new signal".** It allowed mixed literature alone, so pairs that did not meet the FAERS screening rule (semaglutide + suicidal ideation, ciprofloxacin + retinal detachment) were flagged. Code (`new_signal_supported`) now requires one of: FAERS disproportionality that survives both confounding checks, literature that consistently supports an association, or more events on the drug in trials. Otherwise the writer's answer is rejected and sent back.
+3. **A critic that never approved.** Every issue sent the draft back, so drafts went round until the revision limit. Issues now have a severity (`must_fix` or `minor`), only `must_fix` sends a draft back, and a re-review checks whether the earlier issues were fixed instead of starting over.
+4. **Answers cut off or rejected for length.** Revisions failed because a rationale ran to 900 characters, and some answers were truncated with fields missing. Length limits are now stated in words in the instructions, the rejection message gives the actual length, and the model may write up to 4,096 tokens per answer.
+
+The single agent and the critic got the same rule changes in their instructions, so the comparison still measures the design, not who got the better rules. The single agent's answers became more accurate, but it failed to produce a valid answer more often (5 runs), because its one large answer now has more rules to satisfy.
+
+### Reading the results honestly
+
+- **The specialists matter most.** Multi-agent beat the single agent by 17 points. The single agent's main weakness: it must write the whole report in one structured answer with all the evidence in its context, and in 5 of 28 cases it never produced a valid one (fields missing or malformed after 16 tries). Each specialist writes a small, checkable answer instead.
+- **The critic did not raise accuracy here.** It made the writer more cautious (more `insufficient_evidence`, which is why exact matches fall to 68%), caught the possible new signal the plain multi-agent missed, and cost 70% more and twice the time. Its value is review quality rather than the label, which this score does not fully measure.
+- **The fixes were designed on these same 28 cases**, so the "after" numbers are optimistic. A fresh, held-out set is the proper test.
+- **28 cases is small.** One case is 3.6 points.
+- **Remaining misses**: levetiracetam + rhabdomyolysis was called a known signal because the Label Agent, finding no "rhabdomyolysis" on the label, widened its search to "myalgia" and "muscle weakness". Broader terms are not the same event. Levothyroxine + Stevens-Johnson syndrome got `insufficient_evidence` from the critic version (expected `no_signal`).
+
+Results, per-run rows and the scored summary are in `evals/results/<run>/`. Traces are in `runs/` (git-ignored).
+
 ## Known limitations
 
 - **No deduplication.** openFDA counts reports, and one case can appear more than once.
@@ -253,6 +357,8 @@ The event is too rare for trials of this size to detect, and FAERS reporting may
 - **Harmonized reports only.** Drugs are found through openFDA's `substance_name`, which only exists on reports openFDA could link to a product.
 - **Trial reporting thresholds.** Non-serious trial events are listed only above a frequency threshold (often 5%), so a missing term is not a zero.
 - FAERS shows reporting disproportionality, not incidence or causation.
+- **Model judgment varies.** The same input can lead to different tool choices between runs; classifications are mostly stable, but not always.
+- **Synonyms can be too broad.** An agent looking for an event on the label may accept a related but different term.
 
 ## Layout
 

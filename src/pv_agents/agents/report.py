@@ -31,7 +31,13 @@ def _faers(f: dict[str, Any]) -> list[str]:
                      f"ROR {a_ror}, rule {rule}. `{adj['evidence_id']}`")
     if f["top_co_reported"]:
         lines.append("  - Most co-reported: " + ", ".join(f"{n.title()} {s:.0%}" for n, s in f["top_co_reported"][:4]))
-    lines.append(f"  - Confounding: {f['confounding']}"
+    for comp in f.get("comparators", []):
+        c_ror = f"{comp['ror']:.1f} ({_ci(comp['ror_ci95'])})" if comp["ror"] is not None else "undefined"
+        lines.append(f"  - Active comparator {comp['drug']}: {comp['reports']:,} reports, ROR {c_ror}. "
+                     f"`{comp['evidence_id']}`")
+    if f.get("confounding_by_indication", "not_applicable") != "not_applicable":
+        lines.append(f"  - Confounding by indication: {f['confounding_by_indication']}")
+    lines.append(f"  - Confounding by co-reported drugs: {f['confounding']}"
                  + (f" (suspected: {', '.join(f['suspected_confounders'])})" if f["suspected_confounders"] else ""))
     return lines
 
@@ -88,6 +94,22 @@ def to_markdown(run: RunResult, totals: dict[str, Any] | None = None) -> str:
         out += [f"{i}. {c.text} " + " ".join(f"`{e}`" for e in c.evidence_ids) for i, c in enumerate(a.claims, 1)]
         out += ["", "## Limitations", ""] + [f"- {x}" for x in a.limitations]
         out += ["", "## Recommended next step", "", a.recommended_next_step]
+    if run.reviews:
+        last = run.reviews[-1]
+        rounds = len(run.drafts) - 1
+        out += ["", "## Critic review", "",
+                f"Final verdict: **{last['verdict']}** after {rounds} revision(s). {last.get('summary', '')}"]
+        open_issues = [i for i in last.get("issues", []) if last["verdict"] == "revise" and i["severity"] == "must_fix"]
+        if open_issues:
+            out += ["", "Unresolved issues (revision limit reached):"]
+            out += [f"- {i['claim_id'] or 'overall'} ({i['kind']}): {i['problem']}" for i in open_issues]
+        minor = [i for i in last.get("issues", []) if i.get("severity") == "minor"]
+        if minor:
+            out += ["", "Minor points:"] + [f"- {i['claim_id'] or 'overall'}: {i['problem']}" for i in minor]
+        fixed = [i for r in run.reviews[:-1] for i in r.get("issues", []) if i.get("severity") == "must_fix"]
+        if fixed:
+            out += ["", "Fixed after review:"] + [f"- {i['claim_id'] or 'overall'} ({i['kind']}): {i['problem']}"
+                                                 for i in fixed]
     if run.notes:
         out += ["", "## Notes", ""] + [f"- {n}" for n in run.notes]
     if run.errors:
@@ -110,6 +132,9 @@ def to_json(run: RunResult, totals: dict[str, Any] | None = None) -> str:
         "facts": run.facts,
         "errors": run.errors,
         "notes": run.notes,
+        "system": run.system,
+        "drafts": run.drafts,
+        "reviews": run.reviews,
         "evidence_ids": sorted(run.evidence.ids()),
         "totals": totals,
     }, indent=2, default=str)

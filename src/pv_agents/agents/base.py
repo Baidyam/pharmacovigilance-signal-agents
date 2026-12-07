@@ -205,6 +205,8 @@ class Agent(Generic[F]):
                         answers[call["id"]] = f"Not accepted: call {SUBMIT} on its own, after reading the other results."
                         continue
                     submitted, answers[call["id"]] = self._review(call["args"], evidence, context)
+                    if submitted is None:
+                        ctx.trace.step(self.name, "answer rejected: " + answers[call["id"]].split(":", 1)[-1].strip())
                 elif call["name"] not in self.tools:
                     answers[call["id"]] = f"Error: {call['name']!r} is not one of your tools: {list(self.tools)}."
                 elif tool_calls >= self.max_tool_calls:
@@ -233,12 +235,22 @@ class Agent(Generic[F]):
         try:
             finding = self.output.model_validate(args)
         except ValidationError as exc:
-            problems = [f"{'.'.join(map(str, e['loc'])) or 'answer'}: {e['msg']}" for e in exc.errors()[:8]]
+            problems = [_explain(e) for e in exc.errors()[:8]]
             return None, "Not accepted. Fix and submit again:\n- " + "\n- ".join(problems)
         problems = self.check(finding, evidence, context)  # type: ignore[arg-type]
         if problems:
             return None, "Not accepted. Fix and submit again:\n- " + "\n- ".join(problems)
         return finding, "Accepted."  # type: ignore[return-value]
+
+
+def _explain(error: dict[str, Any]) -> str:
+    """A validation error in words a model can act on, with the actual length when text is too long."""
+    where = ".".join(map(str, error["loc"])) or "answer"
+    if error["type"] == "string_too_long" and isinstance(error.get("input"), str):
+        limit = error["ctx"]["max_length"]
+        return (f"{where}: {len(error['input'])} characters, the limit is {limit}. "
+                f"Shorten it to about {limit // 7} words.")
+    return f"{where}: {error['msg']}"
 
 
 def cited_ids(model: BaseModel) -> list[str]:
