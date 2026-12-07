@@ -12,6 +12,7 @@ The tools are also published as an **MCP server**, so Claude Desktop, Claude Cod
 | MCP | ClinicalTrials.gov tool; all tools served over MCP (stdio and HTTP) | Done |
 | Day 2 | Specialist agents, report writer, LangGraph orchestrator, trace and cost limit | Done |
 | Day 3 | Critic, revision loop, single-agent baseline, evaluation set and scoring | Done |
+| Eval v2 | Held-out benchmark (OMOP / EU-ADR), signal metrics with confidence intervals, significance tests, repeats, robustness, faithfulness and relevancy judge | Done |
 | Day 4 | Streamlit UI, results write-up | Next |
 
 ## Design rules
@@ -70,11 +71,14 @@ python -m pytest -m llm
 
 Other modes: `--no-critic` skips the review, `--single` runs the single-agent baseline, `--critic-model <id>` uses a different model for the critic.
 
-Run the evaluation (28 pairs, 3 systems, about $1):
+Run the evaluation (see [Evaluation](#evaluation); the full run below cost $5.55):
 
 ```bash
-pv-eval                                  # everything; results in evals/results/<time>/
-pv-eval --systems critic --ids K01,C01   # a subset
+pv-eval --cases dev,heldout --repeats 3 --repeat-systems multi   # results in evals/results/<time>/
+pv-eval --cases robustness --systems multi --resume evals/results/<time>
+pv-judge evals/results/<time> --second-judge google/gemini-3.8-flash   # faithfulness and relevancy
+pv-eval-report evals/results/<time>                                    # every metric: report.md, metrics.json
+pv-eval --systems critic --ids K01,C01                                  # a quick subset
 ```
 
 Run every tool for one drug-event pair, with no model involved:
@@ -259,6 +263,110 @@ The event is too rare for trials of this size to detect, and FAERS reporting may
 
 ## Evaluation
 
+Two rounds. **Version 1** (December 4) measured accuracy on the 28 development pairs and drove the first fixes. **Version 2** (December 7) is the full evaluation: a held-out benchmark the system was never tuned on, signal-detection metrics with confidence intervals, significance tests, repeated runs, robustness, and checks of the claims and literature by code and by an independent model.
+
+### Evaluation design
+
+**Case sets**
+
+| Set | Cases | Source | Purpose |
+|---|---|---|---|
+| Development (`evals/cases.json`) | 28 | Hand-built from current FDA labels: 12 known signals, 3 confounded controls, 10 negative controls, 3 possible new signals | Designing and debugging. The fixes were made on these, so results here are optimistic. |
+| **Held-out** (`evals/heldout.json`) | 42 | Published pharmacovigilance reference sets: **OMOP** (Ryan et al. 2013) and **EU-ADR** (Coloma et al. 2013), from the OHDSI MethodEvaluation package. 21 positive and 21 negative controls over 9 outcomes (liver injury, myocardial infarction, kidney injury, GI bleeding, anaphylaxis, agranulocytosis, aplastic anaemia, rhabdomyolysis, SJS) | The real test. Drawn with a fixed seed by `evals/build_heldout.py`; no development drug is reused; never used to tune anything. |
+| Robustness (`evals/robustness.json`) | 10 | Development cases asked another way: a brand name (Lipitor, Ozempic) or other wording ("suicidal thoughts") | Does the answer depend on how the question is asked? |
+
+**Systems**: single agent, multi-agent, multi-agent + critic; all Claude Haiku 5.5 with the same tools and rules.
+
+**What is measured, and how**
+
+| Dimension | Metric | How |
+|---|---|---|
+| Correctness | Accuracy against the acceptable answers; exact class; label status | Code, against the reference answer |
+| Signal detection | **Sensitivity** (the safety metric: a missed signal is the costly error), specificity, PPV, NPV, F1, MCC, confusion matrix, per-class F1 | Code. Binary view used in signal-detection research: flagged = known or possible new signal |
+| Uncertainty | 95% Wilson interval on every rate | Code (`evalkit/metrics.py`) |
+| Are differences real? | McNemar's exact test, same cases, two systems | Code |
+| Confidence | Agreement across 3 runs of the same case; accuracy when runs agree vs disagree | Code |
+| Robustness | Same answer for a brand name or other wording | Code |
+| Faithfulness: numbers | Every number in a claim appears in the evidence it cites (allowing for rounding) | Code (`evalkit/checks.py`) |
+| Faithfulness: meaning | Each claim graded supported / partially / not supported **against its cited evidence only** | LLM judge, written rubric (`evalkit/judge.py`) |
+| Relevancy | Are the papers read about this drug and event? Does the agent's own relevance label agree? | LLM judge, blind to the agent's labels; precision and Cohen's kappa |
+| Process | All four sources consulted; confounding checked when FAERS met the screening rule; active comparator used; "on the label" based on the asked event or a given synonym | Code, from the tool log of each run |
+| Judge reliability | Agreement of the main judge with a second judge, and with a person | Cohen's kappa |
+| Operations | Cost and time per run, mean and 95th percentile; failure rate | Trace |
+
+**The judge.** The main judge is `openai/gpt-5.4-mini` (`MODEL_JUDGE`), a different family from the Claude agents so it does not grade text written by its own kind. It sees only the cited evidence, not its own knowledge, and follows a written rubric. A second judge (`google/gemini-3.8-flash`) regrades a sample of 25 reports, and 30 claims are written to `human_review.csv` for a person to label: a judge is a model too, and its verdicts mean little until its agreement with people is known.
+
+### Results (version 2)
+
+Run `20261207-eval-v2`: 360 agent runs and 303 judge calls, **$5.55** in total. Full report: [`evals/results/20261207-eval-v2/report.md`](evals/results/20261207-eval-v2/report.md). Rates show (correct/total; 95% interval).
+
+**Held-out set (42 OMOP / EU-ADR pairs, never tuned on)**
+
+| Measure | Single agent | Multi-agent | Multi-agent + critic |
+|---|---|---|---|
+| **Correct** | **83%** (35/42; 69–92) | 81% (34/42; 67–90) | 74% (31/42; 59–85) |
+| **Sensitivity** (signals flagged) | **95%** (19/20; 76–99) | 71% (15/21; 50–86) | 52% (11/21; 32–72) |
+| Specificity | 80% (16/20; 58–92) | 90% (19/21; 71–97) | **95%** (20/21; 77–99) |
+| Precision (PPV) | 83% | 88% | 92% |
+| F1 / MCC | **0.88 / 0.76** | 0.79 / 0.63 | 0.67 / 0.53 |
+| Runs with no valid answer | 2 | 0 | 0 |
+
+**Development set (28 pairs, designed on)**
+
+| Measure | Single agent | Multi-agent | Multi-agent + critic |
+|---|---|---|---|
+| **Correct** | 86% (24/28; 69–94) | **96%** (27/28; 82–99) | 89% (25/28; 73–96) |
+| Sensitivity | 100% (15/15) | 100% (15/15) | 100% (15/15) |
+| Specificity | 82% (9/11) | 100% (13/13) | 100% (12/12) |
+| Runs with no valid answer | 2 | 0 | 1 |
+
+**Is any system better?** McNemar's test finds **no significant difference** between any two systems on either set (p from 0.38 to 1.0). With 28 to 42 cases, only large differences could be detected.
+
+**Confidence from repeated runs** (multi-agent, 3 runs per case)
+
+| Set | Same answer every run | Signal decision flipped | Correct when all 3 agree | Correct when they split |
+|---|---|---|---|---|
+| Development | 75% (21/28) | 4% (1/28) | 100% (21/21) | 86% (6/7) |
+| Held-out | 74% (31/42) | 5% (2/42) | **87%** (27/31) | **64%** (7/11) |
+
+**Robustness**: same answer as the original wording in 6 of 10 variants; the same signal decision in 8 of 10.
+
+**Faithfulness of claims**
+
+| Measure | Single agent | Multi-agent | Multi-agent + critic |
+|---|---|---|---|
+| Citations to evidence that exists | 100% (enforced by code) | 100% | 100% |
+| Claims whose numbers all match the cited evidence (code) | 95% (297/314) | 95% (338/354) | 96% (319/332) |
+| Claims supported by their cited evidence (judge) | **76%** (331/433) | 64% (351/549) | 61% (294/483) |
+| Partly supported | 16% | 26% | 31% |
+| Not supported | 7% | 11% | 8% |
+
+**Relevancy of the literature**: 96% of the 814 papers retrieved were about the drug or the event (52% directly about both). But the Literature Agent's own relevance labels agreed with the judge's only 47% of the time (kappa 0.25).
+
+**Process**: every system checked confounding whenever FAERS met the screening rule (100%). "On the label" rested on the asked event or a given synonym in 76% to 86% of runs; the rest relied on broader terms the agent added (12 cases).
+
+**Judge reliability**: the two judges gave the same verdict on 79% of 172 claims (kappa 0.53; 0.59 for supported vs not), which is moderate agreement. The human labels are still pending.
+
+**Cost and time per run**: single agent $0.008, 17 s; multi-agent $0.010, 17 s; with critic $0.017, 37 s.
+
+### What version 2 found
+
+1. **The held-out set reversed the development-set story.** On the development set the multi-agent system was best (96%). On pairs it was never tuned on, all three systems are statistically tied, and the single agent is ahead on sensitivity. The rules added after version 1 were made to stop false alarms on development cases; on new pairs they also stopped true signals. This is overfitting to the development set, and only a held-out set could show it.
+2. **The critic trades sensitivity for specificity.** With the critic, 9 of 21 known positive controls ended as `insufficient_evidence`. Sensitivity fell to 52% while specificity rose to 95%. For screening, where a missed signal is the costly error, that is the wrong trade. If `insufficient_evidence` were sent to a human reviewer instead of being treated as "no signal", the critic version would catch 20 of 21 positives (specificity 12 of 21) and the plain multi-agent 18 of 21 (specificity 15 of 21).
+3. **Agreement between runs is a usable confidence score.** On the held-out set, the answer was right 87% of the time when all three runs agreed and 64% when they split. Splits are a cheap way to choose which cases a person sees first.
+4. **Claims that something was not found have nothing to cite.** The most common unsupported claim was "PubMed returned no papers", citing the label: a search that finds nothing returns no evidence ID. Claims summarising the literature ("7 of 10 papers support") have the same problem: they rest on the agent's classification, not on one piece of evidence. Both need evidence IDs of their own.
+5. **The Label Agent broadens terms too readily**, seen in 12 cases: when the exact event is absent, it searches broader terms and reports a match. This is the levetiracetam problem from version 1, and it happens more often than one case suggested.
+6. **Event wording is a weak point.** Two of the 10 robustness variants ("Achilles tendon rupture", "suicidal thoughts") stopped at the first step, because the event lookup needs a term FAERS uses. It needs a synonym map from everyday and more specific wording to FAERS terms.
+7. **Run-to-run variation is large.** The same 28 development cases gave the single agent 79% in version 1 and 86% here, and the critic 96% and then 89%. A single run is not a result; repeats and intervals are needed.
+
+**What to fix next**: evidence IDs for empty searches and for code-computed summaries; keep the Label Agent to the asked event and given synonyms, or flag added terms; a synonym map for event wording; treat `insufficient_evidence` as "needs human review" and tune the critic for sensitivity; a larger held-out set for statistical power. Then rerun this evaluation on a fresh held-out sample.
+
+**Still to do by a person**: label the 30 claims in `evals/results/20261207-eval-v2/human_review.csv` (column `your_verdict`: supported, partially_supported or not_supported) and run `pv-eval-report` again to get the judge's agreement with a human.
+
+### Version 1: development set only (December 4)
+
+The sections below are the first round, kept as a record of what the first evaluation found and what was fixed.
+
 **Reference set** (`evals/cases.json`): 28 drug-event pairs with known answers.
 
 | Category | Cases | Example | Expected |
@@ -276,7 +384,7 @@ Label status was read from the current FDA label and checked against the snippet
 - **Multi-agent**: four specialists in parallel, then the writer
 - **Multi-agent + critic**: the same, plus the critic with up to 2 revisions
 
-### Results
+#### Version 1 results
 
 Run `20261204-173622` (after the fixes below), 84 runs, $1.20 in total:
 
@@ -293,7 +401,7 @@ Run `20261204-173622` (after the fixes below), 84 runs, $1.20 in total:
 | Cost per case | $0.013 | **$0.011** | $0.019 |
 | Time per case | 22 s | 18 s | 40 s |
 
-### Before and after the fixes
+#### Before and after the fixes
 
 The evaluation was run twice on the same 28 cases: once on the first version (`20261204-165146`, "before"), and again after fixing what that run exposed (`20261204-173622`, "after").
 
@@ -328,7 +436,7 @@ In the first run, 6 multi-agent runs (P01–P03, with and without the critic) st
 
 Most of the gain came from the **negative and confounded controls**: the first version called too many harmless pairs signals.
 
-### What we fixed
+#### What we fixed
 
 The first run's misses showed four failure modes. Each fix is in code or in the agents' instructions, and is covered by a test.
 
@@ -339,7 +447,7 @@ The first run's misses showed four failure modes. Each fix is in code or in the 
 
 The single agent and the critic got the same rule changes in their instructions, so the comparison still measures the design, not who got the better rules. The single agent's answers became more accurate, but it failed to produce a valid answer more often (5 runs), because its one large answer now has more rules to satisfy.
 
-### Reading the results honestly
+#### Reading the results honestly
 
 - **The specialists matter most.** Multi-agent beat the single agent by 17 points. The single agent's main weakness: it must write the whole report in one structured answer with all the evidence in its context, and in 5 of 28 cases it never produced a valid one (fields missing or malformed after 16 tries). Each specialist writes a small, checkable answer instead.
 - **The critic did not raise accuracy here.** It made the writer more cautious (more `insufficient_evidence`, which is why exact matches fall to 68%), caught the possible new signal the plain multi-agent missed, and cost 70% more and twice the time. Its value is review quality rather than the label, which this score does not fully measure.
@@ -358,7 +466,11 @@ Results, per-run rows and the scored summary are in `evals/results/<run>/`. Trac
 - **Trial reporting thresholds.** Non-serious trial events are listed only above a frequency threshold (often 5%), so a missing term is not a zero.
 - FAERS shows reporting disproportionality, not incidence or causation.
 - **Model judgment varies.** The same input can lead to different tool choices between runs; classifications are mostly stable, but not always.
-- **Synonyms can be too broad.** An agent looking for an event on the label may accept a related but different term.
+- **Synonyms can be too broad.** An agent looking for an event on the label may accept a related but different term (12 cases in the version 2 evaluation).
+- **Event wording.** The event must map to a term FAERS uses; everyday wording ("suicidal thoughts") can stop a run.
+- **Empty searches have no evidence ID**, so a claim that nothing was found cannot cite its source.
+- **The judge is unvalidated against people** until the human labels are in; two judges agree only moderately (kappa 0.53).
+- **The reference sets date from 2013.** Labels and evidence have changed since for some held-out pairs.
 
 ## Layout
 
@@ -372,6 +484,13 @@ src/pv_agents/
   methodology.md    served as pv://methodology
   llm.py            chat model per agent role, through OpenRouter
   cli.py            pv-assess command
+  evaluate.py       pv-eval: runs the systems on the case sets
+  evalkit/
+    metrics.py      sensitivity, specificity, Wilson intervals, McNemar, kappa, stability
+    checks.py       code checks: numbers in claims, process steps
+    judge.py        pv-judge: faithfulness and relevancy by an independent model
+    report.py       pv-eval-report: every metric to report.md and metrics.json
+    artifact.py     what each run saves for the checks
   agents/
     toolbox.py      MCP client the agents share; the one envelope reader
     base.py         agent loop, answer checks, evidence store
@@ -388,6 +507,11 @@ src/pv_agents/
     trials.py       ClinicalTrials.gov search and per-arm adverse events
     rxnorm.py       drug name normalization
     text.py         event term matching shared by label and trials
+evals/
+  cases.json        development set (28)
+  heldout.json      held-out set from OMOP / EU-ADR (42); build_heldout.py rebuilds it
+  robustness.json   development cases asked another way (10)
+  results/<run>/    results.jsonl, judgments.jsonl, report.md, metrics.json, human_review.csv
 scripts/
   demo_tools.py     every tool for one pair, no model
   mcp_smoke.py      every tool through the MCP server over stdio

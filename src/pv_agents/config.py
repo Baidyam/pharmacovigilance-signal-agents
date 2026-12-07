@@ -57,7 +57,10 @@ def cache_ttl_days() -> float:
 # --- Language models (OpenRouter) -------------------------------------------
 
 DEFAULT_MODEL = "anthropic/claude-haiku-5.5"
-MODEL_ROLES = ("specialist", "critic", "writer")
+# The evaluation judge is from a different model family on purpose, so it does
+# not grade text written by its own kind. It is not affected by MODEL_DEFAULT.
+DEFAULT_JUDGE_MODEL = "openai/gpt-5.4-mini"
+MODEL_ROLES = ("specialist", "critic", "writer", "judge")
 
 
 def openrouter_api_key() -> str | None:
@@ -72,6 +75,8 @@ def model_for(role: str) -> str:
     """Model id for an agent role: MODEL_<ROLE>, else MODEL_DEFAULT, else Haiku."""
     if role not in MODEL_ROLES:
         raise ValueError(f"unknown model role {role!r}; expected one of {MODEL_ROLES}")
+    if role == "judge":
+        return _get("MODEL_JUDGE") or DEFAULT_JUDGE_MODEL
     return _get(f"MODEL_{role.upper()}") or _get("MODEL_DEFAULT") or DEFAULT_MODEL
 
 
