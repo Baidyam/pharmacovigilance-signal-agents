@@ -293,15 +293,51 @@ Run `20261204-173622` (after the fixes below), 84 runs, $1.20 in total:
 | Cost per case | $0.013 | **$0.011** | $0.019 |
 | Time per case | 22 s | 18 s | 40 s |
 
-### What the evaluation found, and what changed
+### Before and after the fixes
 
-The first run (`20261204-165146`) scored, on the 25 cases all three systems completed, 72% (single), 76% (multi) and 80% (critic). Its misses showed three failure modes:
+The evaluation was run twice on the same 28 cases: once on the first version (`20261204-165146`, "before"), and again after fixing what that run exposed (`20261204-173622`, "after").
 
-1. **Confounding by indication.** metformin + Fournier's gangrene stayed disproportionate (ROR 6.6) even with every SGLT2 inhibitor left out: diabetes itself is a risk factor. The FAERS Analyst now compares against an **active comparator** (another drug for the same disease) when the disease could explain the event, and leaves out whole drug classes, not single members.
-2. **A loose definition.** "possible new signal" allowed mixed literature alone, so pairs that did not meet the FAERS screening rule (semaglutide + suicidal ideation, ciprofloxacin + retinal detachment) were flagged. Code now requires FAERS support that survives both confounding checks, consistent literature, or more events on the drug in trials.
-3. **A critic that never approved.** See the critic section above.
+**Classification correct, all 28 cases:**
 
-The single agent and the critic got the same rule changes in their instructions, so the comparison still measures the design.
+| System | Before | After | Change |
+|---|---|---|---|
+| Single agent | 75% (21/28) | 79% (22/28) | +4 points |
+| Multi-agent | 68% (19/28) | **96% (27/28)** | +28 points |
+| Multi-agent + critic | 71% (20/28) | **96% (27/28)** | +25 points |
+
+In the first run, 6 multi-agent runs (P01–P03, with and without the critic) stopped because the OpenRouter account ran out of credit, so they count as misses. A fairer comparison leaves out those 3 cases:
+
+**Classification correct, the 25 cases every system completed in both runs:**
+
+| System | Before | After | Change |
+|---|---|---|---|
+| Single agent | 72% (18/25) | 80% (20/25) | +8 points |
+| Multi-agent | 76% (19/25) | **100% (25/25)** | +24 points |
+| Multi-agent + critic | 80% (20/25) | **96% (24/25)** | +16 points |
+
+**By category (before → after):**
+
+| Category | Single agent | Multi-agent | Multi-agent + critic |
+|---|---|---|---|
+| Known signals (12) | 11 → 10 | 11 → 12 | 12 → 12 |
+| Confounded controls (3) | 2 → 2 | 2 → 3 | 2 → 3 |
+| Negative controls (10) | 5 → 8 | 6 → 10 | 6 → 9 |
+| Possible new signals (3) | 3 → 2 | 0 → 2 (credit) | 0 → 3 (credit) |
+| Runs with no valid answer | 1 → 5 | 4 → 0 | 3 → 0 |
+| Cost per case | $0.007 → $0.013 | $0.009 → $0.011 | $0.015 → $0.019 |
+
+Most of the gain came from the **negative and confounded controls**: the first version called too many harmless pairs signals.
+
+### What we fixed
+
+The first run's misses showed four failure modes. Each fix is in code or in the agents' instructions, and is covered by a test.
+
+1. **Confounding by indication.** metformin + Fournier's gangrene stayed disproportionate (ROR 6.6) even with every SGLT2 inhibitor left out: diabetes itself is a risk factor for the event. The FAERS Analyst now compares against an **active comparator** (another drug for the same disease) when the disease could explain the event, and code rejects a comparator that is the drug itself. It also leaves out whole drug classes, not single members, when it checks co-reported drugs.
+2. **A loose definition of "possible new signal".** It allowed mixed literature alone, so pairs that did not meet the FAERS screening rule (semaglutide + suicidal ideation, ciprofloxacin + retinal detachment) were flagged. Code (`new_signal_supported`) now requires one of: FAERS disproportionality that survives both confounding checks, literature that consistently supports an association, or more events on the drug in trials. Otherwise the writer's answer is rejected and sent back.
+3. **A critic that never approved.** Every issue sent the draft back, so drafts went round until the revision limit. Issues now have a severity (`must_fix` or `minor`), only `must_fix` sends a draft back, and a re-review checks whether the earlier issues were fixed instead of starting over.
+4. **Answers cut off or rejected for length.** Revisions failed because a rationale ran to 900 characters, and some answers were truncated with fields missing. Length limits are now stated in words in the instructions, the rejection message gives the actual length, and the model may write up to 4,096 tokens per answer.
+
+The single agent and the critic got the same rule changes in their instructions, so the comparison still measures the design, not who got the better rules. The single agent's answers became more accurate, but it failed to produce a valid answer more often (5 runs), because its one large answer now has more rules to satisfy.
 
 ### Reading the results honestly
 
