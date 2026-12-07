@@ -20,10 +20,13 @@ pv-assess = "pv_agents.cli:main"
 pv-eval = "pv_agents.evaluate:main"
 pv-judge = "pv_agents.evalkit.judge:main"
 pv-eval-report = "pv_agents.evalkit.report:main"
+pv-ui = "pv_agents.ui:main"
 
 [project.optional-dependencies]
 # Only to rebuild evals/heldout.json from the OHDSI reference set files
 refsets = ["pyreadr>=0.5", "pandas>=2.0"]
+# The Streamlit app (pv-ui)
+ui = ["streamlit>=1.40"]
 dev = [
     "pytest>=8.0",
 ]

@@ -1,0 +1,22 @@
+# Streamlit theme for pv-ui: warm neutral surfaces, one clay accent, serif headings
+[theme]
+base = "light"
+primaryColor = "#c96442"
+backgroundColor = "#faf9f5"
+secondaryBackgroundColor = "#f3f1ea"
+textColor = "#1f1e1d"
+linkColor = "#c96442"
+borderColor = "#e6e3d9"
+showWidgetBorder = true
+baseRadius = "0.75rem"
+font = "sans-serif"
+headingFont = "serif"
+
+[theme.sidebar]
+backgroundColor = "#f3f1ea"
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
