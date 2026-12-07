@@ -1,0 +1,826 @@
+{
+ "set": "test",
+ "description": "Fresh test set, drawn after the held-out set was used for error analysis: new seed, and no drug from the development or held-out sets. Never looked at while fixing the system. Drug-outcome pairs from the OMOP and EU-ADR reference sets (OHDSI MethodEvaluation, Apache 2.0), built by evals/build_heldout.py with seed 7.",
+ "scoring": "Binary: positive controls are correct when a signal is flagged (known_signal or possible_new_signal); negative controls when it is not (no_signal or insufficient_evidence).",
+ "caveat": "The reference sets date from 2013. Labels and evidence have changed since for some pairs.",
+ "cases": [
+  {
+   "id": "T01",
+   "drug": "interferon beta-1a",
+   "event": "drug-induced liver injury",
+   "synonyms": [
+    "hepatotoxicity",
+    "acute hepatic failure",
+    "hepatic failure",
+    "liver injury"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute Liver Failure 1",
+   "reference_name": "interferon beta-1a"
+  },
+  {
+   "id": "T02",
+   "drug": "abacavir",
+   "event": "drug-induced liver injury",
+   "synonyms": [
+    "hepatotoxicity",
+    "acute hepatic failure",
+    "hepatic failure",
+    "liver injury"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute Liver Failure 1",
+   "reference_name": "abacavir"
+  },
+  {
+   "id": "T03",
+   "drug": "fluconazole",
+   "event": "drug-induced liver injury",
+   "synonyms": [
+    "hepatotoxicity",
+    "acute hepatic failure",
+    "hepatic failure",
+    "liver injury"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute Liver Failure 1",
+   "reference_name": "fluconazole"
+  },
+  {
+   "id": "T04",
+   "drug": "nitrofurantoin",
+   "event": "drug-induced liver injury",
+   "synonyms": [
+    "hepatotoxicity",
+    "acute hepatic failure",
+    "hepatic failure",
+    "liver injury"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute Liver Failure 1",
+   "reference_name": "nitrofurantoin"
+  },
+  {
+   "id": "T05",
+   "drug": "fluticasone",
+   "event": "drug-induced liver injury",
+   "synonyms": [
+    "hepatotoxicity",
+    "acute hepatic failure",
+    "hepatic failure",
+    "liver injury"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute Liver Failure 1",
+   "reference_name": "fluticasone"
+  },
+  {
+   "id": "T06",
+   "drug": "scopolamine",
+   "event": "drug-induced liver injury",
+   "synonyms": [
+    "hepatotoxicity",
+    "acute hepatic failure",
+    "hepatic failure",
+    "liver injury"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute Liver Failure 1",
+   "reference_name": "scopolamine"
+  },
+  {
+   "id": "T07",
+   "drug": "dicyclomine",
+   "event": "drug-induced liver injury",
+   "synonyms": [
+    "hepatotoxicity",
+    "acute hepatic failure",
+    "hepatic failure",
+    "liver injury"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute Liver Failure 1",
+   "reference_name": "dicyclomine"
+  },
+  {
+   "id": "T08",
+   "drug": "neostigmine",
+   "event": "drug-induced liver injury",
+   "synonyms": [
+    "hepatotoxicity",
+    "acute hepatic failure",
+    "hepatic failure",
+    "liver injury"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute Liver Failure 1",
+   "reference_name": "neostigmine"
+  },
+  {
+   "id": "T09",
+   "drug": "naratriptan",
+   "event": "acute myocardial infarction",
+   "synonyms": [
+    "myocardial infarction"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute myocardial Infarction  1",
+   "reference_name": "naratriptan"
+  },
+  {
+   "id": "T10",
+   "drug": "oxaprozin",
+   "event": "acute myocardial infarction",
+   "synonyms": [
+    "myocardial infarction"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute myocardial Infarction  1",
+   "reference_name": "oxaprozin"
+  },
+  {
+   "id": "T11",
+   "drug": "estradiol",
+   "event": "acute myocardial infarction",
+   "synonyms": [
+    "myocardial infarction"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute myocardial Infarction  1",
+   "reference_name": "estradiol"
+  },
+  {
+   "id": "T12",
+   "drug": "frovatriptan",
+   "event": "acute myocardial infarction",
+   "synonyms": [
+    "myocardial infarction"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute myocardial Infarction  1",
+   "reference_name": "frovatriptan"
+  },
+  {
+   "id": "T13",
+   "drug": "entecavir",
+   "event": "acute myocardial infarction",
+   "synonyms": [
+    "myocardial infarction"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute myocardial Infarction  1",
+   "reference_name": "entecavir"
+  },
+  {
+   "id": "T14",
+   "drug": "sitagliptin",
+   "event": "acute myocardial infarction",
+   "synonyms": [
+    "myocardial infarction"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute myocardial Infarction  1",
+   "reference_name": "sitagliptin"
+  },
+  {
+   "id": "T15",
+   "drug": "loratadine",
+   "event": "acute myocardial infarction",
+   "synonyms": [
+    "myocardial infarction"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute myocardial Infarction  1",
+   "reference_name": "loratadine"
+  },
+  {
+   "id": "T16",
+   "drug": "hyoscyamine",
+   "event": "acute myocardial infarction",
+   "synonyms": [
+    "myocardial infarction"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute myocardial Infarction  1",
+   "reference_name": "hyoscyamine"
+  },
+  {
+   "id": "T17",
+   "drug": "ketorolac",
+   "event": "acute kidney injury",
+   "synonyms": [
+    "acute renal failure",
+    "renal failure"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute Renal Failure 1",
+   "reference_name": "ketorolac"
+  },
+  {
+   "id": "T18",
+   "drug": "allopurinol",
+   "event": "acute kidney injury",
+   "synonyms": [
+    "acute renal failure",
+    "renal failure"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute Renal Failure 1",
+   "reference_name": "allopurinol"
+  },
+  {
+   "id": "T19",
+   "drug": "cyclosporine",
+   "event": "acute kidney injury",
+   "synonyms": [
+    "acute renal failure",
+    "renal failure"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute Renal Failure 1",
+   "reference_name": "cyclosporine"
+  },
+  {
+   "id": "T20",
+   "drug": "diflunisal",
+   "event": "acute kidney injury",
+   "synonyms": [
+    "acute renal failure",
+    "renal failure"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute Renal Failure 1",
+   "reference_name": "diflunisal"
+  },
+  {
+   "id": "T21",
+   "drug": "clorazepate",
+   "event": "acute kidney injury",
+   "synonyms": [
+    "acute renal failure",
+    "renal failure"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute Renal Failure 1",
+   "reference_name": "chlorazepate"
+  },
+  {
+   "id": "T22",
+   "drug": "darifenacin",
+   "event": "acute kidney injury",
+   "synonyms": [
+    "acute renal failure",
+    "renal failure"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute Renal Failure 1",
+   "reference_name": "darifenacin"
+  },
+  {
+   "id": "T23",
+   "drug": "methocarbamol",
+   "event": "acute kidney injury",
+   "synonyms": [
+    "acute renal failure",
+    "renal failure"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute Renal Failure 1",
+   "reference_name": "methocarbamol"
+  },
+  {
+   "id": "T24",
+   "drug": "neostigmine",
+   "event": "acute kidney injury",
+   "synonyms": [
+    "acute renal failure",
+    "renal failure"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "OMOP Acute Renal Failure 1",
+   "reference_name": "neostigmine"
+  },
+  {
+   "id": "T25",
+   "drug": "ibuprofen",
+   "event": "upper gastrointestinal haemorrhage",
+   "synonyms": [
+    "gastrointestinal haemorrhage",
+    "gastric ulcer haemorrhage",
+    "duodenal ulcer haemorrhage",
+    "peptic ulcer haemorrhage"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "HOI Upper GI #3",
+   "reference_name": "ibuprofen"
+  },
+  {
+   "id": "T26",
+   "drug": "diflunisal",
+   "event": "upper gastrointestinal haemorrhage",
+   "synonyms": [
+    "gastrointestinal haemorrhage",
+    "gastric ulcer haemorrhage",
+    "duodenal ulcer haemorrhage",
+    "peptic ulcer haemorrhage"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "HOI Upper GI #3",
+   "reference_name": "diflunisal"
+  },
+  {
+   "id": "T27",
+   "drug": "clopidogrel",
+   "event": "upper gastrointestinal haemorrhage",
+   "synonyms": [
+    "gastrointestinal haemorrhage",
+    "gastric ulcer haemorrhage",
+    "duodenal ulcer haemorrhage",
+    "peptic ulcer haemorrhage"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "HOI Upper GI #3",
+   "reference_name": "clopidogrel"
+  },
+  {
+   "id": "T28",
+   "drug": "flurbiprofen",
+   "event": "upper gastrointestinal haemorrhage",
+   "synonyms": [
+    "gastrointestinal haemorrhage",
+    "gastric ulcer haemorrhage",
+    "duodenal ulcer haemorrhage",
+    "peptic ulcer haemorrhage"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "HOI Upper GI #3",
+   "reference_name": "flurbiprofen"
+  },
+  {
+   "id": "T29",
+   "drug": "phentermine",
+   "event": "upper gastrointestinal haemorrhage",
+   "synonyms": [
+    "gastrointestinal haemorrhage",
+    "gastric ulcer haemorrhage",
+    "duodenal ulcer haemorrhage",
+    "peptic ulcer haemorrhage"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "HOI Upper GI #3",
+   "reference_name": "phentermine"
+  },
+  {
+   "id": "T30",
+   "drug": "sitagliptin",
+   "event": "upper gastrointestinal haemorrhage",
+   "synonyms": [
+    "gastrointestinal haemorrhage",
+    "gastric ulcer haemorrhage",
+    "duodenal ulcer haemorrhage",
+    "peptic ulcer haemorrhage"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "HOI Upper GI #3",
+   "reference_name": "sitagliptin"
+  },
+  {
+   "id": "T31",
+   "drug": "salmeterol",
+   "event": "upper gastrointestinal haemorrhage",
+   "synonyms": [
+    "gastrointestinal haemorrhage",
+    "gastric ulcer haemorrhage",
+    "duodenal ulcer haemorrhage",
+    "peptic ulcer haemorrhage"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "HOI Upper GI #3",
+   "reference_name": "salmeterol"
+  },
+  {
+   "id": "T32",
+   "drug": "dacarbazine",
+   "event": "upper gastrointestinal haemorrhage",
+   "synonyms": [
+    "gastrointestinal haemorrhage",
+    "gastric ulcer haemorrhage",
+    "duodenal ulcer haemorrhage",
+    "peptic ulcer haemorrhage"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "OMOP",
+   "reference_outcome": "HOI Upper GI #3",
+   "reference_name": "dacarbazine"
+  },
+  {
+   "id": "T33",
+   "drug": "acetaminophen",
+   "event": "anaphylactic reaction",
+   "synonyms": [
+    "anaphylaxis",
+    "anaphylactic shock"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "EU-ADR",
+   "reference_outcome": "Anaphylaxis #1",
+   "reference_name": "acetaminophen"
+  },
+  {
+   "id": "T34",
+   "drug": "mirtazapine",
+   "event": "anaphylactic reaction",
+   "synonyms": [
+    "anaphylaxis",
+    "anaphylactic shock"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "EU-ADR",
+   "reference_outcome": "Anaphylaxis #1",
+   "reference_name": "mirtazapine"
+  },
+  {
+   "id": "T35",
+   "drug": "valproate",
+   "event": "agranulocytosis",
+   "synonyms": [
+    "neutropenia",
+    "leukopenia"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "EU-ADR",
+   "reference_outcome": "Leukopenia Including Neutropenia and Agranulocytosis",
+   "reference_name": "valproate"
+  },
+  {
+   "id": "T36",
+   "drug": "isosorbide",
+   "event": "agranulocytosis",
+   "synonyms": [
+    "neutropenia",
+    "leukopenia"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "EU-ADR",
+   "reference_outcome": "Leukopenia Including Neutropenia and Agranulocytosis",
+   "reference_name": "isosorbide"
+  },
+  {
+   "id": "T37",
+   "drug": "allopurinol",
+   "event": "aplastic anaemia",
+   "synonyms": [
+    "aplastic anemia",
+    "pancytopenia"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "EU-ADR",
+   "reference_outcome": "OMOP Aplastic Anemia 1",
+   "reference_name": "allopurinol"
+  },
+  {
+   "id": "T38",
+   "drug": "timolol",
+   "event": "aplastic anaemia",
+   "synonyms": [
+    "aplastic anemia",
+    "pancytopenia"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "EU-ADR",
+   "reference_outcome": "OMOP Aplastic Anemia 1",
+   "reference_name": "timolol"
+  },
+  {
+   "id": "T39",
+   "drug": "rosuvastatin",
+   "event": "rhabdomyolysis",
+   "synonyms": [
+    "myopathy"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "EU-ADR",
+   "reference_outcome": "Rhabdomyolysis #1",
+   "reference_name": "rosuvastatin"
+  },
+  {
+   "id": "T40",
+   "drug": "estradiol",
+   "event": "rhabdomyolysis",
+   "synonyms": [
+    "myopathy"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "EU-ADR",
+   "reference_outcome": "Rhabdomyolysis #1",
+   "reference_name": "estradiol"
+  },
+  {
+   "id": "T41",
+   "drug": "allopurinol",
+   "event": "Stevens-Johnson syndrome",
+   "synonyms": [
+    "toxic epidermal necrolysis"
+   ],
+   "category": "positive_control",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal",
+    "possible_new_signal"
+   ],
+   "expected_label": null,
+   "source": "EU-ADR",
+   "reference_outcome": "Stevens-Johnson Syndrome #1",
+   "reference_name": "allopurinol"
+  },
+  {
+   "id": "T42",
+   "drug": "tiotropium",
+   "event": "Stevens-Johnson syndrome",
+   "synonyms": [
+    "toxic epidermal necrolysis"
+   ],
+   "category": "negative_control",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": null,
+   "source": "EU-ADR",
+   "reference_outcome": "Stevens-Johnson Syndrome #1",
+   "reference_name": "tiotropium"
+  }
+ ]
+}

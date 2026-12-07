@@ -162,6 +162,8 @@ def _key(r: dict[str, Any]) -> tuple:
 async def judge(args: argparse.Namespace) -> int:
     folder = Path(args.folder)
     arts = artifact.load_all(folder)
+    if args.systems:
+        arts = [a for a in arts if a["system"] in args.systems.split(",")]
     if not arts:
         print(f"No artifacts in {folder}/artifacts: run pv-eval first.")
         return 1
@@ -264,6 +266,7 @@ def write_human_sample(folder: Path, arts: list[dict[str, Any]], n: int, seed: i
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="pv-judge", description="Judge faithfulness and relevancy of saved runs.")
     parser.add_argument("folder", help="Results folder written by pv-eval")
+    parser.add_argument("--systems", default="", help="Only judge these systems' runs (default: all)")
     parser.add_argument("--relevance-systems", default="multi", help="Systems whose literature reading is judged")
     parser.add_argument("--second-judge", help="A second judge model id, for agreement between judges")
     parser.add_argument("--second-sample", type=int, default=25, help="Runs the second judge grades")

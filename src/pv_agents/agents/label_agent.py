@@ -21,7 +21,15 @@ class LabelFinding(BaseModel):
         "other_mention", "not_mentioned", "label_not_found",
     ] = Field(description="The most prominent place the event appears, judged from the snippets")
     terms_matched: list[str] = Field(default=[], description="Search terms that matched")
+    match_type: Literal["exact", "synonym", "broader_term_includes_event", "narrower_form_of_event",
+                        "different_event", "none"] = Field(
+        description="How the best label term relates to the event asked about. none when nothing matched"
+    )
     interpretation: str = Field(max_length=1200, description="Where and how the label covers it: at most 70 words")
+
+
+# A match of these kinds means the label covers the event; "different_event" does not
+COVERS_EVENT = {"exact", "synonym", "broader_term_includes_event", "narrower_form_of_event"}
 
 
 INSTRUCTIONS = """
@@ -37,7 +45,23 @@ Steps:
 3. Read every snippet. Decide the most prominent place the event appears.
    A snippet that only says the event was NOT seen, or mentions it about a
    different drug, does not count as listed: use other_mention.
-4. Submit.
+4. Decide match_type: how the label's term relates to the event asked about.
+   - exact: the same term.
+   - synonym: the same clinical event in other words (hepatotoxicity or
+     hepatic failure for drug-induced liver injury; acute renal failure for
+     acute kidney injury; myocardial infarction for acute myocardial infarction).
+   - broader_term_includes_event: a wider term that contains the event
+     (gastrointestinal bleeding contains upper gastrointestinal haemorrhage;
+     serious skin reactions naming SJS/TEN contain Stevens-Johnson syndrome).
+   - narrower_form_of_event: a specific form of the event (hepatic
+     veno-occlusive disease is a form of liver injury).
+   - different_event: a related but different event, often milder or a symptom
+     (myalgia or muscle weakness is not rhabdomyolysis; nausea is not
+     pancreatitis; a rash is not Stevens-Johnson syndrome). This does NOT
+     count as listed: use other_mention for how_listed.
+   The first four count as the event being on the label. Judge medically,
+   not by spelling: a label need not use the exact words to cover the event.
+5. Submit.
 """
 
 
@@ -63,9 +87,15 @@ class LabelAgent(Agent[LabelFinding]):
         statuses = {r.data["status"] for r in records}
         if finding.how_listed == "label_not_found" and statuses != {"label_not_found"}:
             problems.append("a label was found; choose how the event appears on it")
-        if finding.how_listed in {"boxed_warning", "warning_or_precaution", "contraindication",
-                                  "adverse_reactions_only"} and "listed" not in statuses:
+        labelled = finding.how_listed in {"boxed_warning", "warning_or_precaution", "contraindication",
+                                          "adverse_reactions_only"}
+        if labelled and "listed" not in statuses:
             problems.append(f"no tool result shows the event on the label, so it cannot be {finding.how_listed}")
+        if labelled and finding.match_type not in COVERS_EVENT:
+            problems.append(f"match_type {finding.match_type} means the label does not cover this event: "
+                            "use other_mention or not_mentioned for how_listed")
+        if finding.how_listed in {"not_mentioned", "label_not_found"} and finding.match_type != "none":
+            problems.append("nothing on the label matched, so match_type must be none")
         return problems
 
     def facts(self, finding: LabelFinding, evidence: EvidenceStore) -> dict[str, Any]:
@@ -76,6 +106,8 @@ class LabelAgent(Agent[LabelFinding]):
             "evidence_id": finding.evidence_id,
             "tool_status": data.get("status"),
             "how_listed": finding.how_listed,
+            "match_type": finding.match_type,
+            "terms_matched": finding.terms_matched,
             "sections": sorted({m["section"] for m in data.get("matches", [])}),
             "label_date": data.get("effective_time"),
         }

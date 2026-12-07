@@ -61,21 +61,28 @@ def get_label(ingredient: str, brand: str | None = None, client: HttpClient | No
     """Fetch the most relevant current label for an ingredient, or None if there is none.
 
     Common drugs have hundreds of labels, more than one request returns, so
-    the search narrows first: the brand the user named, then NDA (originator)
-    labels, then any label.
+    the search narrows first: the brand the user named (taken as it is), then
+    NDA (originator) labels, then labels whose generic name is the ingredient
+    alone, then any label. Without a brand, searching goes on until a
+    single-ingredient label turns up, so aspirin is not judged by a
+    combination product's label.
     """
     client = client or default_client()
     ingredient = _clean(ingredient)
     substance = f'openfda.substance_name:"{ingredient}"'
-    searches = [f"{substance} AND openfda.application_number:NDA*", substance]
-    if brand and _clean(brand).lower() != ingredient.lower():
-        searches.insert(0, f'{substance} AND openfda.brand_name:"{_clean(brand)}"')
+    searches = [f"{substance} AND openfda.application_number:NDA*",
+                f'{substance} AND openfda.generic_name.exact:"{ingredient.upper()}"',
+                substance]
 
     results: list[dict] = []
-    for search in searches:
-        results = _search(client, search)
-        if results:
-            break
+    if brand and _clean(brand).lower() != ingredient.lower():
+        results = _search(client, f'{substance} AND openfda.brand_name:"{_clean(brand)}"')
+    if not results:
+        for search in searches:
+            found = _search(client, search)
+            results += found
+            if any(_rank(r, ingredient)[0] for r in found):
+                break  # a single-ingredient label is among these
     if not results:
         return None
 

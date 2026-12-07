@@ -61,7 +61,10 @@ Steps:
       exclude_drugs. Exclude every member of that class together (all the
       SGLT2 inhibitors, for example), not only the ones listed.
    c. If the ROR falls to about 1 or the rule is no longer met, confounding is
-      likely. If the ROR stays well above 2, it is unlikely.
+      likely, but only if the exclusion leaves enough reports to tell: at
+      least 10, and at least a quarter of the original. If fewer remain, the
+      test is inconclusive: use possible, and prefer an active comparator
+      (step 3) to judge it. If the ROR stays well above 2, it is unlikely.
 3. If the screening rule is met, ask whether the disease the drug treats is
    itself a risk factor for the event (diabetes for infections, epilepsy for
    rhabdomyolysis, depression for suicidal ideation). If it is, run
@@ -73,6 +76,10 @@ Steps:
    If the disease is not a risk factor, use not_applicable.
 4. Optionally check both sexes (sex="male", then "female") if that adds something.
 5. Submit. Main_evidence_id is the result with no exclusions, sex or dates.
+
+If you are given equivalent FAERS terms, pass them as also_terms in EVERY
+faers_disproportionality and faers_co_reported_drugs call, so all results
+count the same group of terms.
 """
 
 
@@ -85,6 +92,7 @@ class FaersAgent(Agent[FaersFinding]):
     def task(self, case: Case, context: dict[str, Any]) -> str:
         return (f"Drug (ingredient): {case.ingredient}\n"
                 f"Event, exact FAERS term: {case.event_term}\n"
+                f"Equivalent FAERS terms (also_terms): {', '.join(case.faers_terms) or 'none'}\n"
                 f"Assess the FAERS evidence.")
 
     def check(self, finding: FaersFinding, evidence: EvidenceStore, context: dict[str, Any]) -> list[str]:
@@ -97,6 +105,19 @@ class FaersAgent(Agent[FaersFinding]):
         counts = main.data["counts"]
         if counts["excluded_drugs"] or finding.main_evidence_id.endswith(("-male", "-female")):
             problems.append("main_evidence_id must be the result with no exclusions and no sex filter")
+        case = context.get("case")
+        wanted = set(getattr(case, "faers_terms", []) or [])
+        if wanted and not wanted <= set(counts.get("also_terms", [])):
+            problems.append(f"the main result must count the equivalent terms too: call faers_disproportionality "
+                            f"with also_terms={sorted(wanted)}")
+        if finding.confounding == "likely":
+            a = counts["table"]["a"]
+            adjusted = [evidence.latest(e).data["counts"]["table"]["a"]  # type: ignore[union-attr]
+                        for e in finding.confounding_evidence_ids
+                        if e in evidence and evidence.latest(e).tool == "faers_disproportionality"]  # type: ignore[union-attr]
+            if adjusted and max(adjusted) < max(10, a / 4):
+                problems.append(f"after the exclusions only {max(adjusted)} of {a} reports remain: too few to call "
+                                "confounding likely. Use possible, or test an active comparator")
         met = main.data["stats"]["meets_evans_criteria"]
         if met and finding.confounding == "not_needed":
             problems.append("the screening rule is met: check confounding (faers_co_reported_drugs, then exclude_drugs)")
@@ -124,6 +145,7 @@ class FaersAgent(Agent[FaersFinding]):
             data = evidence.latest(eid).data  # type: ignore[union-attr]
             s, c = data["stats"], data["counts"]
             return {"evidence_id": eid, "reports": c["table"]["a"], "drug_reports": c["drug_reports"],
+                    "terms": [c["event_term"], *c.get("also_terms", [])],
                     "excluded_drugs": c["excluded_drugs"], "prr": _r(s["prr"]), "ror": _r(s["ror"]),
                     "ror_ci95": _r(s["ror_ci95"]), "meets_screening_rule": s["meets_evans_criteria"]}
 

@@ -171,7 +171,7 @@ def scripted_team(classification: str = "known_signal") -> dict[str, Scripted]:
         "label": Scripted(
             reply(("check_label_for_event", {"ingredient": "dapagliflozin", "event": "Fournier's gangrene",
                                              "brand": "Farxiga"})),
-            reply(("submit_finding", {"evidence_id": "label-1", "how_listed": "warning_or_precaution",
+            reply(("submit_finding", {"evidence_id": "label-1", "how_listed": "warning_or_precaution", "match_type": "exact",
                                       "interpretation": "In Warnings and Precautions."})),
         ),
         "literature": Scripted(
@@ -230,7 +230,7 @@ async def test_writer_cannot_call_a_labelled_event_a_new_signal(fakes):
     async with Toolbox() as toolbox:
         result = await assess(Case(drug="Farxiga", event="Fournier's gangrene"), context(toolbox, team))
     # First draft rejected by the code rule, second accepted
-    assert "cannot be a new signal" in team["writer"].feedback[-1]
+    assert "so it is a known_signal" in team["writer"].feedback[-1]
     assert result.assessment.classification == "known_signal"
 
 

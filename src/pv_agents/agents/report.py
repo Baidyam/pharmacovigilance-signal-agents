@@ -44,6 +44,8 @@ def _faers(f: dict[str, Any]) -> list[str]:
 
 def _label(f: dict[str, Any]) -> list[str]:
     where = f["how_listed"].replace("_", " ")
+    if f.get("match_type") not in (None, "none", "exact"):
+        where += f" (label term: {', '.join(f.get('terms_matched') or [])}; {f['match_type'].replace('_', ' ')})"
     sections = f" ({', '.join(s.replace('_', ' ') for s in f['sections'])})" if f["sections"] else ""
     return [f"**Label**: {where}{sections}; label version {f['label_date'] or 'unknown'}. `{f['evidence_id']}`"]
 
@@ -75,7 +77,10 @@ def to_markdown(run: RunResult, totals: dict[str, Any] | None = None) -> str:
 
     a = run.assessment
     if a:
-        out += [f"**Classification: {a.classification.replace('_', ' ').upper()}**  ",
+        shown = a.classification.replace("_", " ").upper()
+        if a.classification == "insufficient_evidence":
+            shown += ": NEEDS HUMAN REVIEW"
+        out += [f"**Classification: {shown}**  ",
                 f"Label status: {a.label_status.replace('_', ' ')}", "", run.draft.rationale if run.draft else "", ""]
     else:
         out += ["**No assessment:** the report writer did not finish. Evidence gathered so far is below.", ""]

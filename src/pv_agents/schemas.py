@@ -82,6 +82,8 @@ class FaersCounts(BaseModel):
     evidence_id: str
     substance: str = Field(description="Ingredient searched in openfda.substance_name")
     event_term: str = Field(description="Exact MedDRA Preferred Term as stored in FAERS")
+    also_terms: list[str] = Field(default_factory=list,
+                                  description="Equivalent FAERS terms counted together with event_term")
     date_from: date | None
     date_to: date | None
     total_reports: int
@@ -206,6 +208,7 @@ class Paper(BaseModel):
 
 
 class LiteratureSearch(BaseModel):
+    evidence_id: str = Field(default="", description="The search itself, citable for 'no papers found' and counts")
     query: str
     total_count: int = Field(description="All PubMed matches; only the top ones are returned")
     papers: list[Paper]
@@ -232,6 +235,7 @@ class TrialSummary(BaseModel):
 
 
 class TrialSearch(BaseModel):
+    evidence_id: str = Field(default="", description="The search itself, citable for 'no trials found'")
     intervention: str
     condition: str | None
     total_count: int
