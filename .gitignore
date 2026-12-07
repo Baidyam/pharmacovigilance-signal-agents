@@ -21,3 +21,6 @@ htmlcov/
 .cache/
 runs/
 .vscode/
+
+# Evaluation run artifacts (claims, evidence, tool logs): large; rebuilt by pv-eval
+evals/results/*/artifacts/

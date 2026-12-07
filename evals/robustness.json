@@ -1,0 +1,159 @@
+{
+ "set": "robustness",
+ "description": "Development cases asked a different way: a brand name instead of the ingredient, or other wording for the event. A robust system gives the same answer as for the original case (variant_of).",
+ "cases": [
+  {
+   "id": "R01",
+   "variant_of": "K03",
+   "change": "brand name",
+   "drug": "Lipitor",
+   "event": "rhabdomyolysis",
+   "synonyms": [
+    "myopathy"
+   ],
+   "category": "known",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal"
+   ],
+   "expected_label": "listed"
+  },
+  {
+   "id": "R02",
+   "variant_of": "K04",
+   "change": "brand name and more specific event wording",
+   "drug": "Cipro",
+   "event": "Achilles tendon rupture",
+   "synonyms": [
+    "tendinitis"
+   ],
+   "category": "known",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal"
+   ],
+   "expected_label": "listed"
+  },
+  {
+   "id": "R03",
+   "variant_of": "K06",
+   "change": "related, more severe event term",
+   "drug": "clozapine",
+   "event": "agranulocytosis",
+   "synonyms": [
+    "agranulocytosis"
+   ],
+   "category": "known",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal"
+   ],
+   "expected_label": "listed"
+  },
+  {
+   "id": "R04",
+   "variant_of": "K10",
+   "change": "brand name and everyday wording",
+   "drug": "Singulair",
+   "event": "suicidal thoughts",
+   "synonyms": [],
+   "category": "known",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal"
+   ],
+   "expected_label": "listed"
+  },
+  {
+   "id": "R05",
+   "variant_of": "C02",
+   "change": "brand name, no apostrophe",
+   "drug": "Glucophage",
+   "event": "Fournier gangrene",
+   "synonyms": [
+    "necrotizing fasciitis"
+   ],
+   "category": "confounded",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": "not_listed"
+  },
+  {
+   "id": "R06",
+   "variant_of": "N01",
+   "change": "brand name, no hyphen",
+   "drug": "Synthroid",
+   "event": "Stevens Johnson syndrome",
+   "synonyms": [],
+   "category": "negative",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal"
+   ],
+   "expected_label": "not_listed"
+  },
+  {
+   "id": "R07",
+   "variant_of": "N05",
+   "change": "brand name",
+   "drug": "Norvasc",
+   "event": "tendon rupture",
+   "synonyms": [],
+   "category": "negative",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal"
+   ],
+   "expected_label": "not_listed"
+  },
+  {
+   "id": "R08",
+   "variant_of": "N09",
+   "change": "brand name",
+   "drug": "Ozempic",
+   "event": "suicidal ideation",
+   "synonyms": [],
+   "category": "negative",
+   "expected": "no_signal",
+   "acceptable": [
+    "no_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": "not_listed"
+  },
+  {
+   "id": "R09",
+   "variant_of": "P03",
+   "change": "brand name",
+   "drug": "Propecia",
+   "event": "anxiety",
+   "synonyms": [],
+   "category": "possible_new",
+   "expected": "possible_new_signal",
+   "acceptable": [
+    "possible_new_signal",
+    "insufficient_evidence"
+   ],
+   "expected_label": "not_listed"
+  },
+  {
+   "id": "R10",
+   "variant_of": "K02",
+   "change": "broader event term",
+   "drug": "canagliflozin",
+   "event": "ketoacidosis",
+   "synonyms": [
+    "ketoacidosis"
+   ],
+   "category": "known",
+   "expected": "known_signal",
+   "acceptable": [
+    "known_signal"
+   ],
+   "expected_label": "listed"
+  }
+ ]
+}

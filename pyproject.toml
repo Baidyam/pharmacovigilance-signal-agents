@@ -18,8 +18,12 @@ dependencies = [
 pv-mcp = "pv_agents.mcp_server:main"
 pv-assess = "pv_agents.cli:main"
 pv-eval = "pv_agents.evaluate:main"
+pv-judge = "pv_agents.evalkit.judge:main"
+pv-eval-report = "pv_agents.evalkit.report:main"
 
 [project.optional-dependencies]
+# Only to rebuild evals/heldout.json from the OHDSI reference set files
+refsets = ["pyreadr>=0.5", "pandas>=2.0"]
 dev = [
     "pytest>=8.0",
 ]
