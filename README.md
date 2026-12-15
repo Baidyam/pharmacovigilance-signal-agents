@@ -1,4 +1,4 @@
-# pv-signal-agents
+# pharmacovigilance-signal-agents
 
 **A multi-agent system that screens drug safety signals in seconds, with every claim traced to its source.**
 
