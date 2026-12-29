@@ -1,0 +1,12 @@
+# The app's metrics, from Prometheus on the compose network.
+apiVersion: 1
+datasources:
+  - name: PV metrics
+    uid: pv-prometheus
+    type: prometheus
+    url: http://prometheus:9090
+    access: proxy
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 15s

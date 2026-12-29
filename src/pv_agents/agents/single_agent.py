@@ -13,6 +13,7 @@ from typing import Any
 
 from pv_agents.agents.base import Agent, AgentContext, AgentFailed, Case
 from pv_agents.agents.graph import RunResult, normalize_case
+from pv_agents.agents.observe import observe_run
 from pv_agents.agents.trace import BudgetExceeded
 from pv_agents.agents.writer_agent import WriterDraft
 from pv_agents.schemas import Assessment
@@ -81,6 +82,13 @@ def _label_status_from_tools(result_store) -> str:
 
 
 async def assess_single(case: Case, ctx: AgentContext) -> RunResult:
+    with observe_run(case, ctx.trace, "single_agent") as observed:
+        result = await _assess_single(case, ctx)
+        observed.result = result
+    return result
+
+
+async def _assess_single(case: Case, ctx: AgentContext) -> RunResult:
     normalized, notes, stop = await normalize_case(case, ctx)
     if stop:
         return RunResult(case=case, assessment=None, draft=None, notes=notes, stop_reason=stop, system="single_agent")

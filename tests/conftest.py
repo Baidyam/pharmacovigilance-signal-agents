@@ -23,5 +23,10 @@ def make_client(tmp_path):
 @pytest.fixture(autouse=True)
 def no_api_keys(monkeypatch):
     """Unit tests never depend on a developer's real keys."""
-    for name in ("OPENFDA_API_KEY", "NCBI_API_KEY", "NCBI_EMAIL"):
+    # Langfuse and metrics too: test runs must never reach a real project or collector
+    for name in ("OPENFDA_API_KEY", "NCBI_API_KEY", "NCBI_EMAIL", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY",
+                 "PV_OTLP_ENDPOINT"):
         monkeypatch.delenv(name, raising=False)
+    from pv_agents import tracing
+
+    monkeypatch.setattr(tracing, "_client", None)

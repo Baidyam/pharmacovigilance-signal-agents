@@ -38,7 +38,7 @@ from mcp.shared.exceptions import MCPError
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field, ValidationError
 
-from pv_agents import __version__
+from pv_agents import __version__, telemetry
 from pv_agents.http import ApiError, CallRecord, record_calls
 from pv_agents.schemas import (
     CoReportedDrugs,
@@ -197,6 +197,16 @@ class EnvelopeServer(MCPServer):
     before a tool runs, is returned as a ToolEnvelope."""
 
     async def call_tool(self, name, arguments, context=None):  # type: ignore[override]
+        started = time.perf_counter()
+        result = await self._call_tool(name, arguments, context)
+        body = getattr(result, "structured_content", None) or {}
+        error = body.get("error") or {}
+        # Unknown tool names are the caller's text: keep them out of metric labels
+        tool = name if name in SOURCES else "unknown"
+        telemetry.tool_call(tool, body.get("status", "unknown"), time.perf_counter() - started, error.get("code"))
+        return result
+
+    async def _call_tool(self, name, arguments, context):  # type: ignore[no-untyped-def]
         try:
             return await super().call_tool(name, arguments, context)
         except MCPError:
@@ -638,6 +648,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     server.settings.log_level = args.log_level  # also used by the HTTP server
     log.info("pv-signal %s starting (%s)", __version__, args.transport)
+    telemetry.setup("mcp")  # exports metrics only when PV_OTLP_ENDPOINT is set
     if args.transport == "stdio":
         server.run("stdio")
     else:

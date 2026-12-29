@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from pv_agents import telemetry
 from pv_agents.cache import ResponseCache, make_key
 
 log = logging.getLogger(__name__)
@@ -97,6 +98,7 @@ class HttpClient:
             wait = self._last_call.get(host, 0.0) + min_interval - now
             self._last_call[host] = now + max(wait, 0.0)
         if wait > 0:
+            telemetry.rate_limit_wait(host, wait)
             time.sleep(wait)
 
     def _fetch(self, url: str, params: dict[str, Any], min_interval: float) -> httpx.Response:
@@ -108,9 +110,11 @@ class HttpClient:
             except httpx.TransportError as exc:
                 if attempt == self.max_retries:
                     raise ApiError(f"{host}: network error: {exc}") from exc
+                telemetry.api_retry(host, "network")
             else:
                 if response.status_code not in RETRY_STATUSES or attempt == self.max_retries:
                     return response
+                telemetry.api_retry(host, str(response.status_code))
                 retry_after = response.headers.get("Retry-After", "")
                 if retry_after.isdigit():
                     time.sleep(int(retry_after))
@@ -136,17 +140,27 @@ class HttpClient:
                 stored_at, cached = entry
                 value = None if cached == _NOT_FOUND else cached
                 _record(host, True, stored_at, value)
+                telemetry.api_request(host, "cache_hit")
                 return value
 
         sent = {**params, **{k: v for k, v in (secret_params or {}).items() if v}}
-        response = self._fetch(url, sent, min_interval)
+        started = time.perf_counter()
+        try:
+            response = self._fetch(url, sent, min_interval)
+        except ApiError:
+            telemetry.api_request(host, "network_error", time.perf_counter() - started)
+            raise
         fetched_at = time.time()
+        seconds = time.perf_counter() - started
 
         if response.status_code == 404 and not_found_ok:
+            telemetry.api_request(host, "not_found", seconds)
             value = None
         elif response.status_code >= 400:
+            telemetry.api_request(host, "http_error", seconds)
             raise ApiError(f"{host} returned HTTP {response.status_code}: {response.text[:300]}")
         else:
+            telemetry.api_request(host, "ok", seconds)
             value = response.json() if kind == "json" else response.text
 
         if self.cache is not None:

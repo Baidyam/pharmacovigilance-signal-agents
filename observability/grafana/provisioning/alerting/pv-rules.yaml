@@ -1,0 +1,189 @@
+# Built by observability/grafana/build_dashboards.py; edit that file, not this one.
+# No contact point is configured: alerts show as firing in Grafana (Alerting > Alert rules).
+apiVersion: 1
+groups:
+- orgId: 1
+  name: pv-signal-agents
+  folder: PV signal agents
+  interval: 1m
+  rules:
+  - uid: pv-pipeline-down
+    title: "Metrics pipeline down"
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange: {from: 3600, to: 0}
+      datasourceUid: pv-prometheus
+      model:
+        refId: A
+        expr: "up{job=\"otel-collector\"}"
+        instant: true
+        range: false
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings: {mode: dropNN}
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator: {type: lt, params: [1]}
+    noDataState: Alerting
+    execErrState: Error
+    for: 2m
+    annotations:
+      summary: "Prometheus cannot reach the OpenTelemetry Collector, so no app metrics arrive."
+    labels:
+      severity: critical
+      service: pv-signal-agents
+  - uid: pv-api-errors
+    title: "Public API error rate above 10%"
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange: {from: 3600, to: 0}
+      datasourceUid: pv-prometheus
+      model:
+        refId: A
+        expr: "(sum(increase(pv_api_requests_total{result=~\"http_error|network_error\"}[15m])) / sum(increase(pv_api_requests_total{result!=\"cache_hit\"}[15m]))) and on() (sum(increase(pv_api_requests_total{result!=\"cache_hit\"}[15m])) >= 10)"
+        instant: true
+        range: false
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings: {mode: dropNN}
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator: {type: gt, params: [0.1]}
+    noDataState: OK
+    execErrState: Error
+    for: 5m
+    annotations:
+      summary: "More than 10% of requests to openFDA, PubMed, ClinicalTrials.gov or RxNorm failed after retries (15 min)."
+    labels:
+      severity: warning
+      service: pv-signal-agents
+  - uid: pv-llm-errors
+    title: "Model calls failing"
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange: {from: 3600, to: 0}
+      datasourceUid: pv-prometheus
+      model:
+        refId: A
+        expr: "sum(increase(pv_llm_errors_total[15m]))"
+        instant: true
+        range: false
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings: {mode: dropNN}
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator: {type: gt, params: [2]}
+    noDataState: OK
+    execErrState: Error
+    for: 0s
+    annotations:
+      summary: "More than 2 model calls raised in 15 minutes: check OpenRouter credit, rate limits and the model id."
+    labels:
+      severity: warning
+      service: pv-signal-agents
+  - uid: pv-failed-runs
+    title: "Runs ending without an answer"
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange: {from: 3600, to: 0}
+      datasourceUid: pv-prometheus
+      model:
+        refId: A
+        expr: "sum(increase(pv_runs_total{outcome=~\"error|no_answer\"}[1h]))"
+        instant: true
+        range: false
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings: {mode: dropNN}
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator: {type: gt, params: [2]}
+    noDataState: OK
+    execErrState: Error
+    for: 0s
+    annotations:
+      summary: "More than 2 runs in the last hour ended with no assessment. Open the runs in Langfuse to see why."
+    labels:
+      severity: warning
+      service: pv-signal-agents
+  - uid: pv-refusals
+    title: "Model refusals"
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange: {from: 3600, to: 0}
+      datasourceUid: pv-prometheus
+      model:
+        refId: A
+        expr: "sum(increase(pv_llm_refusals_total[1h]))"
+        instant: true
+        range: false
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings: {mode: dropNN}
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator: {type: gt, params: [0]}
+    noDataState: OK
+    execErrState: Error
+    for: 0s
+    annotations:
+      summary: "A model refused or was filtered in the last hour. Read the generation in Langfuse."
+    labels:
+      severity: info
+      service: pv-signal-agents

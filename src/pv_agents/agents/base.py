@@ -26,6 +26,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import BaseModel, ValidationError
 
+from pv_agents import telemetry, tracing
 from pv_agents.agents.toolbox import Toolbox, for_model
 from pv_agents.agents.trace import RunTrace
 from pv_agents.llm import usage_of
@@ -183,17 +184,23 @@ class Agent(Generic[F]):
             HumanMessage(self.task(case, context)),
         ]
         ctx.trace.step(self.name, "started")
+        with tracing.observation(self.name, "agent", input=messages[-1].content,
+                                 metadata={"role": self.role, "tools": list(self.tools)}) as span:
+            result = await self._loop(model, messages, evidence, context, ctx)
+            tracing.update(span, output=result.finding.model_dump(mode="json"))
+        return result
+
+    async def _loop(self, model: Any, messages: list[BaseMessage], evidence: EvidenceStore,
+                    context: dict[str, Any], ctx: AgentContext) -> AgentResult[F]:
         tool_calls = 0
 
         for _turn in range(self.max_turns):
             ctx.trace.check_budget()
-            started = time.perf_counter()
-            reply: AIMessage = await model.ainvoke(messages)
-            ctx.trace.llm_call(self.name, usage_of(reply), time.perf_counter() - started,
-                               [c["name"] for c in reply.tool_calls])
+            reply = await self._call_model(model, messages, ctx)
             messages.append(reply)
 
             if not reply.tool_calls:
+                telemetry.llm_off_protocol(self.name)
                 messages.append(HumanMessage(f"Call a tool, or {SUBMIT} with your answer."))
                 continue
 
@@ -232,16 +239,52 @@ class Agent(Generic[F]):
         ctx.trace.step(self.name, "gave up")
         raise AgentFailed(f"{self.name} did not submit an accepted answer in {self.max_turns} turns")
 
+    async def _call_model(self, model: Any, messages: list[BaseMessage], ctx: AgentContext) -> AIMessage:
+        """One model call: timed, costed, traced as a Langfuse generation, refusals flagged."""
+        started = time.perf_counter()
+        with tracing.observation(f"{self.name} llm", "generation", input=tracing.messages(messages)) as gen:
+            try:
+                reply: AIMessage = await model.ainvoke(messages)
+            except Exception as exc:
+                telemetry.llm_error(self.name, type(exc).__name__)
+                raise
+            usage = usage_of(reply)
+            tracing.update(gen, output=tracing.messages([reply])[0], model=usage["model"],
+                           usage_details={"input": usage["input_tokens"], "output": usage["output_tokens"]},
+                           cost_details={"total": usage["cost_usd"]})
+            if is_refusal(reply):
+                telemetry.llm_refusal(self.name, usage["model"])
+                tracing.update(gen, level="WARNING", status_message="model refused or was filtered")
+                ctx.trace.step(self.name, "model refused or its reply was filtered")
+        ctx.trace.llm_call(self.name, usage, time.perf_counter() - started, [c["name"] for c in reply.tool_calls])
+        return reply
+
     def _review(self, args: dict[str, Any], evidence: EvidenceStore, context: dict[str, Any]) -> tuple[F | None, str]:
         try:
             finding = self.output.model_validate(args)
         except ValidationError as exc:
             problems = [_explain(e) for e in exc.errors()[:8]]
-            return None, "Not accepted. Fix and submit again:\n- " + "\n- ".join(problems)
+            return self._rejected(args, problems, "schema")
         problems = self.check(finding, evidence, context)  # type: ignore[arg-type]
         if problems:
-            return None, "Not accepted. Fix and submit again:\n- " + "\n- ".join(problems)
+            citation = any("was not returned by any tool" in p for p in problems)
+            return self._rejected(args, problems, "invalid_citation" if citation else "rule")
+        tracing.guardrail(f"{self.name} answer check", passed=True, input=args, output="Accepted.")
         return finding, "Accepted."  # type: ignore[return-value]
+
+    def _rejected(self, args: dict[str, Any], problems: list[str], reason: str) -> tuple[None, str]:
+        telemetry.answer_rejected(self.name, reason)
+        message = "Not accepted. Fix and submit again:\n- " + "\n- ".join(problems)
+        tracing.guardrail(f"{self.name} answer check", passed=False, input=args,
+                          output={"reason": reason, "problems": problems})
+        return None, message
+
+
+def is_refusal(reply: AIMessage) -> bool:
+    """The model declined (an explicit refusal) or the provider's content filter cut the reply."""
+    if (reply.additional_kwargs or {}).get("refusal"):
+        return True
+    return (reply.response_metadata or {}).get("finish_reason") == "content_filter"
 
 
 def _explain(error: dict[str, Any]) -> str:

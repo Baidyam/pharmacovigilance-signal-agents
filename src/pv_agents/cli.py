@@ -14,7 +14,7 @@ import sys
 
 import anyio
 
-from pv_agents import config
+from pv_agents import config, telemetry
 from pv_agents.agents.base import AgentContext, Case
 from pv_agents.agents.graph import assess
 from pv_agents.agents.single_agent import assess_single
@@ -42,6 +42,8 @@ async def run(args: argparse.Namespace) -> int:
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     print(report)
     print(f"Saved: {path.with_suffix('.md').name}, .json and .jsonl trace in {path.parent}")
+    if trace.trace_url:
+        print(f"Langfuse trace: {trace.trace_url}")
     return 0 if result.assessment else 1
 
 
@@ -60,6 +62,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--log-level", default="WARNING")
     args = parser.parse_args(argv)
     logging.basicConfig(level=args.log_level, stream=sys.stderr, force=True)
+    telemetry.setup("cli")  # metrics only when PV_OTLP_ENDPOINT is set; Langfuse only with its keys
     sys.exit(anyio.run(run, args))
 
 

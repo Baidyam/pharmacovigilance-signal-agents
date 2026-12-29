@@ -36,7 +36,7 @@ from typing import Any
 
 import anyio
 
-from pv_agents import config
+from pv_agents import config, telemetry
 from pv_agents.agents.base import AgentContext, Case
 from pv_agents.agents.critic_agent import auto_flags
 from pv_agents.agents.graph import RunResult, assess
@@ -255,6 +255,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     logging.basicConfig(level=args.log_level, stream=sys.stderr, force=True)
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+    telemetry.setup("eval")
     started = time.perf_counter()
     code = anyio.run(evaluate, args)
     print(f"Done in {time.perf_counter() - started:.0f}s")
