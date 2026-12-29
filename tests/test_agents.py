@@ -95,7 +95,9 @@ async def test_faers_agent_must_check_confounding_before_it_is_accepted(fakes):
     assert result.facts["main"]["reports"] == 20 and result.facts["main"]["meets_screening_rule"] is True
     assert result.facts["top_co_reported"][0] == ("EMPAGLIFLOZIN", 0.66)
     tools_run = [e["tool"] for e in ctx.trace.events if e["kind"] == "tool"]
-    assert tools_run == ["faers_disproportionality", "faers_co_reported_drugs", "faers_disproportionality"]
+    # The last two run in parallel (asyncio.gather), so their order in the trace can vary
+    assert tools_run[0] == "faers_disproportionality"
+    assert sorted(tools_run[1:]) == ["faers_co_reported_drugs", "faers_disproportionality"]
     assert ctx.trace.totals()["llm_calls"] == 4
 
 
