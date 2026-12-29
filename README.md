@@ -11,6 +11,7 @@
 ![Grafana](https://img.shields.io/badge/Grafana-dashboards-F46800?logo=grafana&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-app-FF4B4B?logo=streamlit&logoColor=white)
 ![Tests](https://img.shields.io/badge/tests-160%20offline-2EA44F)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [Architecture](#2-system-architecture) · [Results](#5-evaluation--results) · [Demo](#6-demo--screenshots) · [Quick start](#8-installation--setup) · [Project write-up](docs/project-summary.md)
 
@@ -496,4 +497,4 @@ Interested in AI engineering, agentic systems, machine learning and reliable, me
 
 openFDA, PubMed, ClinicalTrials.gov and RxNorm are public US government services; follow their terms of use. The OMOP and EU-ADR reference sets come from the OHDSI MethodEvaluation package (Apache 2.0). No patient-level data is stored here.
 
-This repository does not yet include a code licence; all rights are reserved until one is added.
+The code is released under the [MIT License](LICENSE).
