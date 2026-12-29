@@ -1,0 +1,269 @@
+{
+ "folder": "20261207-fix-trial",
+ "correctness": {
+  "dev": {
+   "multi": {
+    "accuracy": {
+     "k": 1,
+     "n": 1,
+     "value": 1.0,
+     "lo": 0.20654329147389294,
+     "hi": 1.0
+    },
+    "sensitivity": {
+     "k": 1,
+     "n": 1,
+     "value": 1.0,
+     "lo": 0.20654329147389294,
+     "hi": 1.0
+    },
+    "specificity": {
+     "k": 0,
+     "n": 0,
+     "value": NaN,
+     "lo": NaN,
+     "hi": NaN
+    },
+    "ppv": {
+     "k": 1,
+     "n": 1,
+     "value": 1.0,
+     "lo": 0.20654329147389294,
+     "hi": 1.0
+    },
+    "npv": {
+     "k": 0,
+     "n": 0,
+     "value": NaN,
+     "lo": NaN,
+     "hi": NaN
+    },
+    "f1": 1.0,
+    "mcc": 0.0,
+    "balanced_accuracy": NaN,
+    "coverage": {
+     "k": 1,
+     "n": 1,
+     "value": 1.0,
+     "lo": 0.20654329147389294,
+     "hi": 1.0
+    },
+    "triage": {
+     "sensitivity": {
+      "k": 1,
+      "n": 1,
+      "value": 1.0,
+      "lo": 0.20654329147389294,
+      "hi": 1.0
+     },
+     "specificity": {
+      "k": 0,
+      "n": 0,
+      "value": NaN,
+      "lo": NaN,
+      "hi": NaN
+     },
+     "review_rate": {
+      "k": 0,
+      "n": 1,
+      "value": 0.0,
+      "lo": 0.0,
+      "hi": 0.7934567085261071
+     }
+    }
+   }
+  },
+  "heldout": {
+   "multi": {
+    "accuracy": {
+     "k": 4,
+     "n": 5,
+     "value": 0.8,
+     "lo": 0.3755282641185388,
+     "hi": 0.9637768390302125
+    },
+    "sensitivity": {
+     "k": 4,
+     "n": 5,
+     "value": 0.8,
+     "lo": 0.3755282641185388,
+     "hi": 0.9637768390302125
+    },
+    "specificity": {
+     "k": 0,
+     "n": 0,
+     "value": NaN,
+     "lo": NaN,
+     "hi": NaN
+    },
+    "ppv": {
+     "k": 4,
+     "n": 4,
+     "value": 1.0,
+     "lo": 0.5100999795960008,
+     "hi": 1.0
+    },
+    "npv": {
+     "k": 0,
+     "n": 1,
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.7934567085261071
+    },
+    "f1": 0.8888888888888888,
+    "mcc": 0.0,
+    "balanced_accuracy": NaN,
+    "coverage": {
+     "k": 5,
+     "n": 5,
+     "value": 1.0,
+     "lo": 0.5655085052479191,
+     "hi": 1.0
+    },
+    "triage": {
+     "sensitivity": {
+      "k": 5,
+      "n": 5,
+      "value": 1.0,
+      "lo": 0.5655085052479191,
+      "hi": 1.0
+     },
+     "specificity": {
+      "k": 0,
+      "n": 0,
+      "value": NaN,
+      "lo": NaN,
+      "hi": NaN
+     },
+     "review_rate": {
+      "k": 1,
+      "n": 5,
+      "value": 0.2,
+      "lo": 0.03622316096978745,
+      "hi": 0.6244717358814613
+     }
+    }
+   }
+  },
+  "test": {
+   "multi": {
+    "accuracy": {
+     "k": 1,
+     "n": 1,
+     "value": 1.0,
+     "lo": 0.20654329147389294,
+     "hi": 1.0
+    },
+    "sensitivity": {
+     "k": 1,
+     "n": 1,
+     "value": 1.0,
+     "lo": 0.20654329147389294,
+     "hi": 1.0
+    },
+    "specificity": {
+     "k": 0,
+     "n": 0,
+     "value": NaN,
+     "lo": NaN,
+     "hi": NaN
+    },
+    "ppv": {
+     "k": 1,
+     "n": 1,
+     "value": 1.0,
+     "lo": 0.20654329147389294,
+     "hi": 1.0
+    },
+    "npv": {
+     "k": 0,
+     "n": 0,
+     "value": NaN,
+     "lo": NaN,
+     "hi": NaN
+    },
+    "f1": 1.0,
+    "mcc": 0.0,
+    "balanced_accuracy": NaN,
+    "coverage": {
+     "k": 1,
+     "n": 1,
+     "value": 1.0,
+     "lo": 0.20654329147389294,
+     "hi": 1.0
+    },
+    "triage": {
+     "sensitivity": {
+      "k": 1,
+      "n": 1,
+      "value": 1.0,
+      "lo": 0.20654329147389294,
+      "hi": 1.0
+     },
+     "specificity": {
+      "k": 0,
+      "n": 0,
+      "value": NaN,
+      "lo": NaN,
+      "hi": NaN
+     },
+     "review_rate": {
+      "k": 0,
+      "n": 1,
+      "value": 0.0,
+      "lo": 0.0,
+      "hi": 0.7934567085261071
+     }
+    }
+   }
+  }
+ },
+ "numeric": {
+  "multi": {
+   "numbers": 104,
+   "unsupported": 2,
+   "claims_with_numbers": 35,
+   "claims_with_unsupported": 2
+  }
+ },
+ "process": {
+  "multi": {
+   "all_four_sources": {
+    "k": 7,
+    "n": 7,
+    "value": 1.0,
+    "lo": 0.6456611570247934,
+    "hi": 1.0
+   },
+   "confounding_checked_when_rule_met": {
+    "k": 3,
+    "n": 3,
+    "value": 1.0,
+    "lo": 0.43849391955098227,
+    "hi": 1.0
+   },
+   "active_comparator_run": {
+    "k": 1,
+    "n": 3,
+    "value": 0.3333333333333333,
+    "lo": 0.0614903152761605,
+    "hi": 0.7923450448735121
+   },
+   "label_match_on_given_terms": {
+    "k": 6,
+    "n": 6,
+    "value": 1.0,
+    "lo": 0.6096569663469354,
+    "hi": 0.9999999999999999
+   }
+  }
+ },
+ "cost": {
+  "multi": {
+   "mean": 0.011284285714285715,
+   "p95": 0.014160999999999998,
+   "mean_s": 21.042857142857144,
+   "p95_s": 25.07
+  }
+ }
+}
