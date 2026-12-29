@@ -10,6 +10,7 @@
 ![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-metrics-425CC7?logo=opentelemetry&logoColor=white)
 ![Grafana](https://img.shields.io/badge/Grafana-dashboards-F46800?logo=grafana&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-app-FF4B4B?logo=streamlit&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![Tests](https://img.shields.io/badge/tests-160%20offline-2EA44F)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -118,7 +119,7 @@ Drug safety and pharmacovigilance reviewers who screen many drug-event pairs, an
 | UI | Streamlit | Interactive assessment, saved runs, evaluation charts |
 | Tracing | Langfuse (OpenTelemetry based) | Per-run traces, scores, cost |
 | Metrics and dashboards | OpenTelemetry SDK, OTel Collector, Prometheus, Grafana | Latency, cost, outcomes, system health, alerts |
-| Infrastructure | Docker Compose | Local monitoring stack |
+| Containers | Docker, Docker Compose | Runs the monitoring stack (OTel Collector, Prometheus, Grafana) as three containers |
 | Testing and CI | pytest, GitHub Actions | 160 offline tests on Python 3.11 and 3.14, config validation |
 | Evaluation | Custom kit; OpenAI and Google models as independent judges | Signal-detection metrics, faithfulness, judge agreement |
 
