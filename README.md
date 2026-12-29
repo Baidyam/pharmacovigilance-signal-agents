@@ -488,8 +488,7 @@ python -m pytest -m llm          # real model calls (costs a little)
 
 ## 13. Author
 
-**Moumita Baidya** · [GitHub](https://github.com/Baidyam)
-<!-- Add your LinkedIn and portfolio links here, e.g. · [LinkedIn](https://www.linkedin.com/in/your-handle) · [Portfolio](https://your-site) -->
+**Moumita Baidya** · [GitHub](https://github.com/Baidyam) · [LinkedIn](https://www.linkedin.com/in/moumita-baidya-5746661a5/)
 
 Interested in AI engineering, agentic systems, machine learning and reliable, measurable AI for healthcare.
 
