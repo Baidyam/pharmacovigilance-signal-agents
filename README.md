@@ -10,6 +10,7 @@
 ![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-metrics-425CC7?logo=opentelemetry&logoColor=white)
 ![Grafana](https://img.shields.io/badge/Grafana-dashboards-F46800?logo=grafana&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-app-FF4B4B?logo=streamlit&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![Tests](https://img.shields.io/badge/tests-160%20offline-2EA44F)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -118,7 +119,7 @@ Drug safety and pharmacovigilance reviewers who screen many drug-event pairs, an
 | UI | Streamlit | Interactive assessment, saved runs, evaluation charts |
 | Tracing | Langfuse (OpenTelemetry based) | Per-run traces, scores, cost |
 | Metrics and dashboards | OpenTelemetry SDK, OTel Collector, Prometheus, Grafana | Latency, cost, outcomes, system health, alerts |
-| Infrastructure | Docker Compose | Local monitoring stack |
+| Containers | Docker, Docker Compose | Runs the monitoring stack (OTel Collector, Prometheus, Grafana) as three containers |
 | Testing and CI | pytest, GitHub Actions | 160 offline tests on Python 3.11 and 3.14, config validation |
 | Evaluation | Custom kit; OpenAI and Google models as independent judges | Signal-detection metrics, faithfulness, judge agreement |
 
@@ -421,7 +422,7 @@ Set `GRAFANA_ADMIN_PASSWORD` and `PV_OTLP_ENDPOINT=http://localhost:4318` in `.e
 docker compose -f observability/compose.yaml --env-file .env up -d --wait
 ```
 
-Grafana opens at http://localhost:3002 (user `admin`). Stop with `docker compose -f observability/compose.yaml down` (add `-v` to delete stored metrics). For tracing, add `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL`.
+Grafana opens at http://localhost:3002 (user `admin`). Stop with `docker compose -f observability/compose.yaml --env-file .env down` (add `-v` to delete stored metrics). For tracing, add `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL`.
 
 ---
 
@@ -488,8 +489,7 @@ python -m pytest -m llm          # real model calls (costs a little)
 
 ## 13. Author
 
-**Moumita Baidya** · [GitHub](https://github.com/Baidyam)
-<!-- Add your LinkedIn and portfolio links here, e.g. · [LinkedIn](https://www.linkedin.com/in/your-handle) · [Portfolio](https://your-site) -->
+**Moumita Baidya** · [GitHub](https://github.com/Baidyam) · [LinkedIn](https://www.linkedin.com/in/moumita-baidya-5746661a5/)
 
 Interested in AI engineering, agentic systems, machine learning and reliable, measurable AI for healthcare.
 
