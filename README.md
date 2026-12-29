@@ -421,7 +421,7 @@ Set `GRAFANA_ADMIN_PASSWORD` and `PV_OTLP_ENDPOINT=http://localhost:4318` in `.e
 docker compose -f observability/compose.yaml --env-file .env up -d --wait
 ```
 
-Grafana opens at http://localhost:3002 (user `admin`). Stop with `docker compose -f observability/compose.yaml down` (add `-v` to delete stored metrics). For tracing, add `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL`.
+Grafana opens at http://localhost:3002 (user `admin`). Stop with `docker compose -f observability/compose.yaml --env-file .env down` (add `-v` to delete stored metrics). For tracing, add `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL`.
 
 ---
 
