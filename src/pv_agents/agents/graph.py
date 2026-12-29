@@ -27,6 +27,7 @@ from langgraph.graph import END, START, StateGraph
 
 from pv_agents.agents.base import Agent, AgentContext, AgentFailed, Case, EvidenceStore
 from pv_agents.agents.critic_agent import CriticAgent
+from pv_agents.agents.observe import observe_run
 from pv_agents.agents.faers_agent import FaersAgent
 from pv_agents.agents.label_agent import LabelAgent
 from pv_agents.agents.literature_agent import LiteratureAgent
@@ -216,7 +217,14 @@ def build_graph(ctx: AgentContext, *, use_critic: bool = True, max_revisions: in
 
 
 async def assess(case: Case, ctx: AgentContext, *, use_critic: bool = True) -> RunResult:
-    """Run the whole graph for one drug-event pair."""
+    """Run the whole graph for one drug-event pair, with metrics and a Langfuse trace."""
+    with observe_run(case, ctx.trace, "multi_agent_critic" if use_critic else "multi_agent") as observed:
+        result = await _assess(case, ctx, use_critic=use_critic)
+        observed.result = result
+    return result
+
+
+async def _assess(case: Case, ctx: AgentContext, *, use_critic: bool) -> RunResult:
     final: State = await build_graph(ctx, use_critic=use_critic).ainvoke(
         {"case": case, "notes": [], "findings": {}, "facts": {}, "errors": {}, "evidence": [],
          "draft": None, "drafts": [], "reviews": []},

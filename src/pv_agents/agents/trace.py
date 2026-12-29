@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from pv_agents import config
+from pv_agents import config, telemetry
 from pv_agents.schemas import ToolEnvelope
 
 
@@ -36,6 +36,8 @@ class RunTrace:
         self._t0 = time.perf_counter()
         self.events: list[dict[str, Any]] = []
         self._lock = threading.Lock()
+        self._budget_reported = False
+        self.trace_url: str | None = None  # the run's Langfuse trace, when tracing is on
 
     # --- recording ---------------------------------------------------------------
 
@@ -49,6 +51,8 @@ class RunTrace:
 
     def llm_call(self, agent: str, usage: dict[str, Any], seconds: float, tool_calls: list[str]) -> None:
         self._add({"kind": "llm", "agent": agent, **usage, "seconds": round(seconds, 2), "tool_calls": tool_calls})
+        telemetry.llm_call(agent, usage.get("model"), seconds, usage.get("input_tokens", 0),
+                           usage.get("output_tokens", 0), usage.get("cost_usd", 0.0))
 
     def tool_call(self, agent: str, tool: str, args: dict[str, Any], envelope: ToolEnvelope[Any], seconds: float) -> None:
         self._add({
@@ -69,9 +73,17 @@ class RunTrace:
 
     def check_budget(self) -> None:
         if self.cost_usd >= self.max_cost_usd:
+            self._report_budget_stop("cost")
             raise BudgetExceeded(f"run cost ${self.cost_usd:.4f} reached the ${self.max_cost_usd:.2f} limit")
         if self.tool_calls >= self.max_tool_calls:
+            self._report_budget_stop("tool_calls")
             raise BudgetExceeded(f"run made {self.tool_calls} tool calls, the limit is {self.max_tool_calls}")
+
+    def _report_budget_stop(self, kind: str) -> None:
+        # Every agent still running hits the limit on its next turn: count the run once
+        if not self._budget_reported:
+            self._budget_reported = True
+            telemetry.budget_stop(kind)
 
     def totals(self) -> dict[str, Any]:
         llm = [e for e in self.events if e["kind"] == "llm"]
@@ -99,7 +111,8 @@ class RunTrace:
         path = folder / f"{self.started:%Y%m%d-%H%M%S}-{slug}.jsonl"
         with path.open("w", encoding="utf-8") as f:
             f.write(json.dumps({"kind": "run", "drug": self.drug, "event": self.event,
-                                "started": self.started.isoformat(), "totals": self.totals()}) + "\n")
+                                "started": self.started.isoformat(), "totals": self.totals(),
+                                "trace_url": self.trace_url}) + "\n")
             for e in self.events:
                 f.write(json.dumps(e, default=str) + "\n")
         return path

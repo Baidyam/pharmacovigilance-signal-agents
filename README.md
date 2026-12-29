@@ -164,6 +164,20 @@ Design choices: task-shaped tools (counts and statistics in one call), bounded t
 - **Normalisation in code**: RxNorm resolves the drug; the event is matched to its FAERS term, and equivalent terms (up to 5) are grouped so reports split across terms are counted together.
 - **Trace and cost control**: every model and tool call is logged with time, tokens and cost; each run stops at a cost limit (default $0.10) and a tool-call limit. Runs are saved as a Markdown report, a JSON record and a trace.
 
+### Observability
+
+Two layers, both optional and both off unless configured:
+
+- **Langfuse tracing** (`tracing.py`): each assessment is one trace. The root span holds the case and outcome; under it, one span per agent, a generation for every model call (messages, tokens, cost) and a span for every tool call (envelope status, cache hit). Answer checks appear as guardrail spans, flagged when they reject an answer. Each trace is scored with its outcome, critic verdict, unresolved issues and classification. `pv-assess` prints the trace link, and the run record stores it.
+- **Metrics and Grafana** (`telemetry.py`, `observability/`): the CLI, app, evaluator and MCP server send OpenTelemetry metrics to a local collector; Prometheus stores them and Grafana shows three provisioned dashboards:
+  - **Overview**: runs, answered share, out-of-scope questions by reason, model refusals, failed runs, run latency percentiles, cost per run, spend and tokens, critic verdicts, rejected answers by reason, budget stops.
+  - **System health**: public API request rate, errors, latency, retries, 429 waits and cache hit rate per host; MCP tool errors and latency; model call errors; collector status.
+  - **Agents and models**: latency, tokens, cost and errors per agent and per model.
+
+  Five alert rules are provisioned (pipeline down, API error rate, model errors, failed runs, refusals); add a contact point in Grafana to receive them.
+
+Counts on the dashboards come from Prometheus `increase()`, which estimates over the chosen window and can read a little high on new series. Exact figures are in the run records (`runs/`) and Langfuse.
+
 ### Evaluation kit
 
 `pv-eval` runs the systems on case sets; `pv-judge` grades claims and literature with an independent model; `pv-eval-report` computes every metric into `report.md` and `metrics.json`. Details below.
@@ -291,12 +305,20 @@ cp .env.example .env          # add OPENROUTER_API_KEY; the data API keys are op
 | Add to Claude Code | `claude mcp add pv-signal -- <venv>/Scripts/pv-mcp.exe` |
 | Every tool for one pair, no model | `python scripts/demo_tools.py "Farxiga" "Fournier's gangrene"` |
 | Evaluate | `pv-eval --cases test --systems multi,single`, then `pv-judge <folder> --systems multi`, then `pv-eval-report <folder>` |
-| Offline tests (145) | `python -m pytest` |
+| Offline tests (160) | `python -m pytest` |
 | Live API tests / paid model test | `python -m pytest -m live` / `python -m pytest -m llm` |
 
 For Claude Desktop, add `{"mcpServers": {"pv-signal": {"command": "<venv>\\Scripts\\pv-mcp.exe"}}}` to `claude_desktop_config.json`. If a client cannot find `.env`, set `PV_ENV_FILE`.
 
-**Configuration** (all in `.env`, never committed): `OPENROUTER_API_KEY`; models per role (`MODEL_DEFAULT`, `MODEL_SPECIALIST`, `MODEL_WRITER`, `MODEL_CRITIC`, `MODEL_JUDGE`); `PV_MAX_COST_USD`; optional `OPENFDA_API_KEY`, `NCBI_API_KEY`, `NCBI_EMAIL`; cache settings `PV_CACHE_DIR`, `PV_CACHE_TTL_DAYS`.
+**Observability**: add `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL` to `.env` for tracing. For dashboards, set `GRAFANA_ADMIN_PASSWORD` and `PV_OTLP_ENDPOINT=http://localhost:4318`, then start the stack (Docker required) and open Grafana at http://localhost:3002 (user `admin`):
+
+```bash
+docker compose -f observability/compose.yaml --env-file .env up -d --wait
+```
+
+Stop it with `docker compose -f observability/compose.yaml down` (add `-v` to delete stored metrics). If the collector is not running, metrics switch off with one warning and runs continue.
+
+**Configuration** (all in `.env`, never committed): `OPENROUTER_API_KEY`; models per role (`MODEL_DEFAULT`, `MODEL_SPECIALIST`, `MODEL_WRITER`, `MODEL_CRITIC`, `MODEL_JUDGE`); `PV_MAX_COST_USD`; optional `OPENFDA_API_KEY`, `NCBI_API_KEY`, `NCBI_EMAIL`; cache settings `PV_CACHE_DIR`, `PV_CACHE_TTL_DAYS`; observability settings as listed in `.env.example`.
 
 ---
 
@@ -320,8 +342,10 @@ src/pv_agents/
   evalkit/        metrics, code checks, LLM judge, evaluation report
   ui/             Streamlit app (app.py), its data (data.py) and styles (style.py)
   evaluate.py     pv-eval      cli.py   pv-assess
+  tracing.py      Langfuse tracing     telemetry.py   OpenTelemetry metrics
 evals/            case sets (dev, held-out, test, robustness), builder script, results/
 docs/             project summary
+observability/    Docker stack: OTel collector, Prometheus, Grafana dashboards and alerts
 tests/            offline tests; live API and paid model tests behind markers
 ```
 

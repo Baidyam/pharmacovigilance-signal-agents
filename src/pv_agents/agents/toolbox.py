@@ -20,6 +20,7 @@ from typing import Any
 from mcp.client import Client
 from mcp.client.stdio import StdioServerParameters
 
+from pv_agents import tracing
 from pv_agents.agents.trace import RunTrace
 from pv_agents.schemas import ToolEnvelope
 
@@ -91,6 +92,12 @@ class Toolbox:
         """Call one tool and record it in the trace. Failures come back as error envelopes."""
         assert self._client is not None, "use 'async with Toolbox()'"
         started = time.perf_counter()
-        envelope = read_envelope(await self._client.call_tool(name, args))
+        with tracing.observation(name, "tool", input=args, metadata={"agent": agent}) as span:
+            envelope = read_envelope(await self._client.call_tool(name, args))
+            # What the model saw, capped, plus the fields to filter on in Langfuse
+            tracing.update(span, output=for_model(envelope),
+                           level="ERROR" if envelope.status == "error" else "DEFAULT",
+                           metadata={"agent": agent, "status": envelope.status,
+                                     "from_cache": envelope.provenance.from_cache})
         trace.tool_call(agent, name, args, envelope, time.perf_counter() - started)
         return envelope

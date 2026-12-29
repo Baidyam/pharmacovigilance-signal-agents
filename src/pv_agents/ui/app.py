@@ -18,7 +18,7 @@ import altair as alt
 import anyio
 import streamlit as st
 
-from pv_agents import config
+from pv_agents import config, telemetry
 from pv_agents.agents.report import evidence_sections, save_run
 from pv_agents.ui import data as D
 from pv_agents.ui import style as S
@@ -27,6 +27,7 @@ DISCLAIMER = ("Screening aid for a human safety reviewer. FAERS disproportionali
               "do not establish causation.")
 
 st.set_page_config(page_title="PV signal agents", page_icon="💊", layout="wide")
+telemetry.setup("ui")  # once per process; metrics only when PV_OTLP_ENDPOINT is set
 st.html(S.CSS)
 
 
