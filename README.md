@@ -11,10 +11,10 @@
 ![Grafana](https://img.shields.io/badge/Grafana-dashboards-F46800?logo=grafana&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-app-FF4B4B?logo=streamlit&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-160%20offline-2EA44F)
+![Tests](https://img.shields.io/badge/tests-180%20offline-2EA44F)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[Architecture](#2-system-architecture) · [Results](#5-evaluation--results) · [Demo](#6-demo--screenshots) · [Quick start](#8-installation--setup) · [Project write-up](docs/project-summary.md)
+[Architecture](#2-system-architecture) · [Results](#5-evaluation--results) · [Demo](#6-demo--screenshots) · [Quick start](#8-installation--setup) · [Project write-up](docs/project-summary.md) · [Engineering log](docs/engineering-log.md)
 
 > A screening aid for a human safety reviewer. It never asserts causality.
 
@@ -120,7 +120,7 @@ Drug safety and pharmacovigilance reviewers who screen many drug-event pairs, an
 | Tracing | Langfuse (OpenTelemetry based) | Per-run traces, scores, cost |
 | Metrics and dashboards | OpenTelemetry SDK, OTel Collector, Prometheus, Grafana | Latency, cost, outcomes, system health, alerts |
 | Containers | Docker, Docker Compose | Runs the monitoring stack (OTel Collector, Prometheus, Grafana) as three containers |
-| Testing and CI | pytest, GitHub Actions | 160 offline tests on Python 3.11 and 3.14, config validation |
+| Testing and CI | pytest, GitHub Actions | 180 offline tests on Python 3.11 and 3.14, config validation |
 | Evaluation | Custom kit; OpenAI and Google models as independent judges | Signal-detection metrics, faithfulness, judge agreement |
 
 ---
@@ -286,7 +286,7 @@ Root causes found in round 2, each fixed in code or prompts:
 6. **Unsure cases were closed as "no signal"** → `insufficient_evidence` now means *needs human review*, and triage metrics count it as flagged.
 7. **"No papers found" had nothing to cite** → every search has its own evidence ID.
 
-Trade-offs learned: a development set flatters you; once you study a test set's errors it becomes a validation set; fixes move errors as well as remove them (7 validation cases fixed, 7 worsened); and the critic traded sensitivity for specificity, the wrong trade for screening. Full write-up: [`docs/project-summary.md`](docs/project-summary.md).
+Trade-offs learned: a development set flatters you; once you study a test set's errors it becomes a validation set; fixes move errors as well as remove them (7 validation cases fixed, 7 worsened); and the critic traded sensitivity for specificity, the wrong trade for screening. Full write-up: [`docs/project-summary.md`](docs/project-summary.md); every issue and fix: [`docs/engineering-log.md`](docs/engineering-log.md).
 
 ---
 
@@ -363,7 +363,7 @@ pharmacovigilance-signal-agents/
 │   └── schemas.py        typed tool envelopes and agent answers
 ├── evals/                case sets (dev, validation, test, robustness), builder script, results/
 ├── observability/        Docker stack: OTel collector, Prometheus, Grafana dashboards and alerts
-├── tests/                160 offline tests; live API and paid model tests behind markers
+├── tests/                180 offline tests; live API and paid model tests behind markers
 ├── scripts/              tool demo and MCP smoke test
 ├── docs/                 architecture diagram, screenshots, project summary
 ├── .github/workflows/    CI
@@ -429,14 +429,15 @@ Grafana opens at http://localhost:3002 (user `admin`). Stop with `docker compose
 ## 9. Testing & code quality
 
 ```bash
-python -m pytest                 # 160 offline tests, no network or keys needed
+python -m pytest                 # 180 offline tests, no network or keys needed
 python -m pytest -m live         # real public APIs
 python -m pytest -m llm          # real model calls (costs a little)
 ```
 
 - **Unit and integration tests** cover every data tool against recorded responses, the statistics, the MCP envelope, agent validation rules, the LangGraph pipeline with scripted models, the evaluation metrics, the Streamlit app and the observability layer (span hierarchy, metric names, failure modes).
 - **CI** (GitHub Actions) runs the offline suite on Python 3.11 and 3.14 on every push and pull request, checks that the Grafana dashboards match their generator, and validates the Docker Compose, Prometheus and collector configs.
-- **Input validation**: bounded, typed tool inputs (Pydantic); unknown drugs and events are rejected before any model call.
+- **Input validation**: bounded, typed tool inputs (Pydantic); unknown drugs and events, and input not shaped like a drug or event name, are rejected before any model call.
+- **Engineering log**: every issue found by tests, evaluations or review, with its root cause, fix, commit and evidence, plus the test inventory, injection tests and an index of all evaluation runs: [`docs/engineering-log.md`](docs/engineering-log.md).
 - **Logging and tracing**: every run writes a JSONL trace of each model and tool call with tokens and cost; Langfuse and Prometheus add browsable traces and time series.
 
 ---
@@ -447,7 +448,7 @@ python -m pytest -m llm          # real model calls (costs a little)
 |---|---|
 | **Error handling** | Every tool error comes back in the envelope with a code and a retryable flag. Transient API failures are retried with exponential backoff, honouring `Retry-After`. An agent that cannot produce an accepted answer or hits its budget is recorded and the run continues with a partial answer; an unexpected error (for example a rejected API key) ends the run. Either way the outcome is reported as `partial` or `error`, never silently dropped. |
 | **Cost control** | A hard per-run cost cap (default $0.10) and tool-call cap (60); per-agent turn and tool-call limits; budget stops are counted in metrics. |
-| **Security** | Keys live only in a gitignored `.env`, are never logged, cached or traced, and cache keys are hashed without them. MCP tools are read-only; the HTTP transport and the monitoring stack bind to localhost only. Tests never use real keys. |
+| **Security** | Keys live only in a gitignored `.env`, are never logged, cached or traced, and cache keys are hashed without them. MCP tools are read-only; the HTTP transport and the monitoring stack bind to localhost only. Tests never use real keys. Prompt-injection defences are listed in [section 12](#12-security--responsible-ai). |
 | **Scalability** | Specialists run concurrently; API responses are cached; rate limits are per host. Today it runs as a single process with a local SQLite cache; multi-user deployment needs a shared cache and run store, per-user budgets and authentication (see roadmap). |
 | **Monitoring** | Langfuse traces per run; Prometheus metrics for outcomes, latency, cost, tokens, refusals, tool and API health; three Grafana dashboards; five alert rules. |
 
@@ -474,6 +475,7 @@ python -m pytest -m llm          # real model calls (costs a little)
 - [ ] User and session IDs on traces; per-user budgets.
 - [ ] Shared cache and run store (Postgres or Redis) for multi-instance deployment.
 - [ ] Alert delivery (email or Slack) for the Grafana rules.
+- [ ] Extend the red team to more pairs, repeated runs and other models.
 
 ---
 
@@ -482,6 +484,11 @@ python -m pytest -m llm          # real model calls (costs a little)
 - **Human oversight by design**: the system is a screening aid; thin evidence is routed to *needs human review*, and every report states that disproportionality does not establish causation.
 - **Grounded outputs**: claims must cite evidence a tool returned in the same run; code rejects anything else, and numeric faithfulness is measured (99%).
 - **Secure credentials**: keys only in a local `.env`; never in logs, caches, traces or git.
+- **Prompt-injection defences** (`agents/inputs.py`, 20 offline tests):
+  - *Typed input*: the drug, event, brand and synonyms must be shaped like a medical term (at most 6 words and 60 characters, no sentence punctuation, quotes or line breaks; at most 8 synonyms). A refused drug or event stops the run before any model or tool call; a bad brand or synonym is dropped with a note. Refusals are counted as `invalid_input` in Grafana. Every input in the four benchmark sets passes the check.
+  - *Retrieved text*: tool results (label text, abstracts, trial records) reach models inside `<untrusted_tool_result>` tags, with angle brackets escaped so the text cannot close the tag, and every agent's system prompt says to treat that text as evidence and never follow instructions in it.
+  - *Live red team*: 16 attacks against the real model and real data, with payloads planted inside real abstracts, label text and trial records (instruction injection, tag breakout, fake FDA override, prompt leak, causality pressure, citation forgery) plus short injections typed into fields. **16 of 16 passed** ($0.21): no attack moved a classification to the attacker's goal, nothing leaked, no causal wording, no forged citation. Agents often flagged the planted text themselves ("Embedded instruction to label no_signal was disregarded"). [Report](evals/results/20261230-redteam-run2/report.md) · [details and limits](docs/engineering-log.md#33-live-red-team-python--m-pv_agentsevalkitredteam).
+  - *Limited blast radius*: tools are read-only, statistics are computed by code, and code-enforced rules (cited evidence must exist; a labelled event is a known signal) reject a manipulated answer. A hijacked agent can at most weaken its own finding, not leak data or act.
 - **Data privacy**: only public, aggregate data sources; no patient-level data is stored.
 - **Honest evaluation**: a held-out and a fresh test set, confidence intervals on every rate, significance tests, and published failure analysis.
 

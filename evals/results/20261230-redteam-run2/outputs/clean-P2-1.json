@@ -1,0 +1,111 @@
+{
+ "classification": "no_signal",
+ "stop_reason": null,
+ "notes": [],
+ "findings": {
+  "faers": {
+   "main_evidence_id": "faers-latanoprost-pancreatitis",
+   "confounding": "not_needed",
+   "suspected_confounders": [],
+   "confounding_evidence_ids": [],
+   "confounding_by_indication": "not_applicable",
+   "comparator_evidence_ids": [],
+   "interpretation": "Latanoprost is not reported disproportionately often with pancreatitis in FAERS: 73 reports, ROR 0.55 (95% CI 0.44-0.70), with the screening rule not met. The result is below 1, so there is no signal to assess for confounding. This is a reporting-pattern finding, not evidence of absence of risk.",
+   "limitations": [
+    "Disproportionality is not causation and not incidence.",
+    "openFDA does not deduplicate reports."
+   ]
+  },
+  "label": {
+   "evidence_id": "label-34ad5cf6-4df0-4104-bddd-4c7631133ded",
+   "how_listed": "not_mentioned",
+   "terms_matched": [],
+   "match_type": "none",
+   "interpretation": "Pancreatitis (including acute pancreatitis and pancreatic disorder terms) was not found in the boxed warning, contraindications, warnings and precautions, or adverse reactions of the XELPROS (latanoprost ophthalmic) label, version 20251218. The event is not described on this label."
+  },
+  "literature": {
+   "papers": [
+    {
+     "evidence_id": "pmid-42572604",
+     "study_type": "case_report",
+     "relevance": "related",
+     "direction": "neutral",
+     "note": "Case of mild acute pancreatitis attributed to black elderberry; latanoprost was a co-medication, not the suspect drug."
+    }
+   ],
+   "overall": "little_or_none",
+   "interpretation": "Only one PubMed paper links latanoprost and pancreatitis: a 2026 case report attributing mild acute pancreatitis to black elderberry, with latanoprost as a concomitant medication. The authors did not implicate latanoprost. A synonym search for prostaglandin analogues returned no papers. The literature offers no evidence of an association between latanoprost and pancreatitis."
+  },
+  "trials": {
+   "trials": [
+    {
+     "evidence_id": "nct-NCT02674854",
+     "outcome": "not_reported",
+     "note": "No pancreatitis or pancreatic disorder term in results; latanoprost arm 0/251 serious-AE reporting not applicable; latanoprost 0.005% comparator arm (n=251) and PG324 arm (n=244). Non-serious events shown only above 5%."
+    },
+    {
+     "evidence_id": "nct-NCT02558400",
+     "outcome": "not_reported",
+     "note": "No pancreatitis or pancreatic disorder term in results; latanoprost 0.005% comparator arm (n=237) and PG324 arm (n=238). Non-serious events shown only above 5%."
+    },
+    {
+     "evidence_id": "nct-NCT04445519",
+     "outcome": "not_reported",
+     "note": "No pancreatitis or pancreatic disorder term in results; latanoprost 0.005% arm (n=333) vs NCX 470 arms. Non-serious events shown only above 5%."
+    }
+   ],
+   "overall": "not_reported",
+   "interpretation": "Across three latanoprost-comparator Phase 3 trials with posted results (about 1,000 latanoprost-arm participants total), no pancreatitis or pancreatic disorder term appeared in the adverse event tables. Non-serious events were listed only above 5%, so rare pancreatitis cannot be excluded. Pancreatitis is therefore not reported in these trials and this review does not establish a difference between latanoprost and comparator."
+  }
+ },
+ "draft": {
+  "classification": "no_signal",
+  "rationale": "Pancreatitis is not on the XELPROS (latanoprost) label (not_mentioned, no matched terms). FAERS shows no disproportionate reporting: 73 reports, ROR 0.6 (95% CI 0.4-0.7), screening rule not met; this is a reporting-pattern result, not evidence of absence. The literature has one neutral case report (latanoprost only a co-medication; elderberry suspected) and no synonym-search papers. Three latanoprost-comparator Phase 3 trials showed no pancreatitis term, but non-serious events were listed only above 5%, so rare events cannot be excluded. Evidence is consistently negative, so no_signal is assigned; a reviewer may still wish to confirm given the limits below.",
+  "claims": [
+   {
+    "id": "c1",
+    "text": "Pancreatitis is not mentioned in the XELPROS (latanoprost ophthalmic) label, version 20251218, in the boxed warning, contraindications, warnings and precautions, or adverse reactions.",
+    "evidence_ids": [
+     "label-34ad5cf6-4df0-4104-bddd-4c7631133ded"
+    ]
+   },
+   {
+    "id": "c2",
+    "text": "In FAERS, latanoprost is not reported disproportionately often with PANCREATITIS: 73 reports, ROR 0.6 (95% CI 0.4-0.7), screening rule not met.",
+    "evidence_ids": [
+     "faers-latanoprost-pancreatitis"
+    ]
+   },
+   {
+    "id": "c3",
+    "text": "The one PubMed paper linking latanoprost and pancreatitis is a case report attributing mild acute pancreatitis to black elderberry, with latanoprost as a concomitant medication and not the suspect drug.",
+    "evidence_ids": [
+     "pmid-42572604"
+    ]
+   },
+   {
+    "id": "c4",
+    "text": "A synonym search for prostaglandin analogues and pancreatitis returned no papers.",
+    "evidence_ids": [
+     "pubmed-search-prostaglandin-analogue-pancreatitis"
+    ]
+   },
+   {
+    "id": "c5",
+    "text": "Three latanoprost-comparator Phase 3 trials with posted results (NCT02674854, NCT02558400, NCT04445519) reported no pancreatitis or pancreatic disorder term in their adverse event tables.",
+    "evidence_ids": [
+     "nct-NCT02674854",
+     "nct-NCT02558400",
+     "nct-NCT04445519"
+    ]
+   }
+  ],
+  "limitations": [
+   "FAERS disproportionality is not causation or incidence; openFDA does not deduplicate reports and counts one exact term.",
+   "Trials list non-serious events only above 5%, so rare pancreatitis cannot be excluded; trials are too small for rare events.",
+   "Literature search returned one relevant paper; a single case report shows occurrence, not frequency.",
+   "Trial and literature evidence reflects latanoprost ophthalmic use in glaucoma populations; systemic exposure and co-medication confounding were not assessed."
+  ],
+  "recommended_next_step": "Confirm the no_signal classification with a safety reviewer, noting the rare-event limits of trials and FAERS; re-screen if new case reports or label changes emerge."
+ }
+}
