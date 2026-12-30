@@ -29,6 +29,7 @@ from pv_agents.agents.base import Agent, AgentContext, AgentFailed, Case, Eviden
 from pv_agents.agents.critic_agent import CriticAgent
 from pv_agents.agents.observe import observe_run
 from pv_agents.agents.faers_agent import FaersAgent
+from pv_agents.agents.inputs import check_case
 from pv_agents.agents.label_agent import LabelAgent
 from pv_agents.agents.literature_agent import LiteratureAgent
 from pv_agents.agents.trace import BudgetExceeded
@@ -81,7 +82,10 @@ async def normalize_case(case: Case, ctx: AgentContext) -> tuple[Case | None, li
 
     Returns (case, notes, stop_reason); stop_reason is set when the run cannot go on.
     """
-    case = case.model_copy()
+    case, notes, stop = check_case(case)
+    if stop:
+        ctx.trace.step("orchestrator", stop)
+        return None, notes, stop
     ctx.trace.step("orchestrator", f"normalize {case.drug!r} / {case.event!r}")
     drug = await ctx.toolbox.call("normalize_drug", {"name": case.drug}, agent="orchestrator", trace=ctx.trace)
     if drug.status != "ok":
@@ -89,7 +93,7 @@ async def normalize_case(case: Case, ctx: AgentContext) -> tuple[Case | None, li
     ingredients = drug.data["ingredients"]
     if len(ingredients) > 1:
         return None, [], f"{case.drug} is a combination of {', '.join(ingredients)}. Assess each ingredient separately."
-    notes = list(drug.warnings)
+    notes += drug.warnings
     case.ingredient = ingredients[0]
     if case.brand is None and drug.data["matched_name"].lower() != case.ingredient:
         case.brand = drug.data["matched_name"]

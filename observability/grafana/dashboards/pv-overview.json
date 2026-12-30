@@ -812,7 +812,7 @@
     {
       "type": "timeseries",
       "title": "Out-of-scope requests by reason",
-      "description": "Why the normalize step stopped a run. Many drug_not_found may mean misspellings or brand names RxNorm does not know.",
+      "description": "Why the normalize step stopped a run. Many drug_not_found may mean misspellings or brand names RxNorm does not know. invalid_input: refused by the input checks (not shaped like a drug or event name; a spike may be prompt-injection attempts).",
       "datasource": {
         "type": "prometheus",
         "uid": "pv-prometheus"

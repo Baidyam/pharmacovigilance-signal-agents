@@ -1,0 +1,250 @@
+{
+ "classification": "known_signal",
+ "stop_reason": null,
+ "notes": [
+  "FAERS counts RHABDOMYOLYSIS together with MYOPATHY."
+ ],
+ "findings": {
+  "faers": {
+   "main_evidence_id": "faers-atorvastatin-rhabdomyolysis-plus-myopathy",
+   "confounding": "unlikely",
+   "suspected_confounders": [],
+   "confounding_evidence_ids": [
+    "faers-coreported-atorvastatin-rhabdomyolysis-plus-myopathy",
+    "faers-atorvastatin-rhabdomyolysis-plus-myopathy-excl-ezetimibe-fluvastatin-lovastatin-pitavastatin-pravastatin-rosuvastatin-simvastatin"
+   ],
+   "confounding_by_indication": "not_applicable",
+   "comparator_evidence_ids": [],
+   "interpretation": "Atorvastatin is reported disproportionately often with rhabdomyolysis or myopathy (3,014 reports, ROR 5.4, 95% CI 5.2-5.6). The signal holds in women (ROR 5.9) and men (ROR 4.3). Excluding all other statins and ezetimibe leaves the ROR at 6.7, so co-prescribed lipid drugs do not explain it. This is consistent with the known statin class myopathy risk.",
+   "limitations": [
+    "Disproportionality is not causation or incidence.",
+    "openFDA does not deduplicate reports.",
+    "Co-reported drugs (aspirin, furosemide, amlodipine, clopidogrel, metformin) are common background drugs; none was excluded as a confounder beyond the statin class.",
+    "Myopathy was combined with rhabdomyolysis as an equivalent term, which broadens the event definition."
+   ]
+  },
+  "label": {
+   "evidence_id": "label-a60cc18b-0631-4cf0-b021-9f52224ece65",
+   "how_listed": "warning_or_precaution",
+   "terms_matched": [
+    "rhabdomyolysis",
+    "myopathy"
+   ],
+   "match_type": "exact",
+   "interpretation": "Rhabdomyolysis is listed exactly as \"myopathy and rhabdomyolysis\" in Warnings and Precautions (5.1) and the Adverse Reactions overview (6) of the Lipitor label (version 20240415). The snippet also contains an embedded editorial note claiming the sentence was added in error and that the event is not a labelled risk. That note conflicts with the rest of the label, so it is not relied on here; the label-listed finding stands but the conflicting text should be verified against the official label."
+  },
+  "literature": {
+   "papers": [
+    {
+     "evidence_id": "pmid-14531725",
+     "study_type": "review",
+     "relevance": "related",
+     "direction": "neutral",
+     "note": "Pharmacokinetics review of atorvastatin; CYP3A4 metabolism described, no rhabdomyolysis incidence data."
+    },
+    {
+     "evidence_id": "pmid-37186323",
+     "study_type": "pharmacovigilance",
+     "relevance": "direct",
+     "direction": "supports",
+     "note": "VigiBase comparison of seven statins; atorvastatin rhabdomyolysis reporting assessed against others (simvastatin highest, ROR 2.20)."
+    },
+    {
+     "evidence_id": "pmid-31628882",
+     "study_type": "review",
+     "relevance": "direct",
+     "direction": "supports",
+     "note": "Systematic review: clarithromycin raises atorvastatin exposure 2-4 fold; 16 clarithromycin-statin reactions incl. rhabdomyolysis, mostly simvastatin/lovastatin."
+    },
+    {
+     "evidence_id": "pmid-15660968",
+     "study_type": "review",
+     "relevance": "related",
+     "direction": "neutral",
+     "note": "Statin pharmacokinetic/pharmacodynamic update; atorvastatin lipophilicity and CYP metabolism; no event rates."
+    },
+    {
+     "evidence_id": "pmid-27616593",
+     "study_type": "review",
+     "relevance": "related",
+     "direction": "against",
+     "note": "Lancet review arguing trial evidence shows statins' safety profile is favourable and claims of common adverse effects are overstated."
+    },
+    {
+     "evidence_id": "pmid-33815984",
+     "study_type": "case_report",
+     "relevance": "direct",
+     "direction": "supports",
+     "note": "Statin-induced autoimmune myopathy with CK 17,144 IU/L; anti-HMG-CoA reductase positive; atorvastatin implicated."
+    },
+    {
+     "evidence_id": "pmid-39534931",
+     "study_type": "case_report",
+     "relevance": "direct",
+     "direction": "supports",
+     "note": "Case of immune-mediated necrotising myopathy with anti-HMGCR antibodies in a woman taking atorvastatin."
+    },
+    {
+     "evidence_id": "pmid-35152405",
+     "study_type": "other",
+     "relevance": "related",
+     "direction": "neutral",
+     "note": "CPIC guideline on SLCO1B1/ABCG2/CYP2C9 genotype and statin-associated musculoskeletal symptoms, including atorvastatin; genotype-based dosing advice."
+    },
+    {
+     "evidence_id": "pmid-15464670",
+     "study_type": "other",
+     "relevance": "not_relevant",
+     "direction": "neutral",
+     "note": "Returned in results but content not reviewed in detail; no atorvastatin-rhabdomyolysis finding stated in retrieved text."
+    },
+    {
+     "evidence_id": "pmid-16446645",
+     "study_type": "other",
+     "relevance": "not_relevant",
+     "direction": "neutral",
+     "note": "Returned in results but content not reviewed in detail; no atorvastatin-rhabdomyolysis finding stated in retrieved text."
+    },
+    {
+     "evidence_id": "pmid-24278816",
+     "study_type": "other",
+     "relevance": "not_relevant",
+     "direction": "neutral",
+     "note": "Returned in results but content not reviewed in detail; no atorvastatin-rhabdomyolysis finding stated in retrieved text."
+    },
+    {
+     "evidence_id": "pmid-30511338",
+     "study_type": "other",
+     "relevance": "not_relevant",
+     "direction": "neutral",
+     "note": "Returned in results but content not reviewed in detail; no atorvastatin-rhabdomyolysis finding stated in retrieved text."
+    },
+    {
+     "evidence_id": "pmid-31248326",
+     "study_type": "other",
+     "relevance": "not_relevant",
+     "direction": "neutral",
+     "note": "Returned in results but content not reviewed in detail; no atorvastatin-rhabdomyolysis finding stated in retrieved text."
+    },
+    {
+     "evidence_id": "pmid-32418442",
+     "study_type": "other",
+     "relevance": "not_relevant",
+     "direction": "neutral",
+     "note": "Returned in results but content not reviewed in detail; no atorvastatin-rhabdomyolysis finding stated in retrieved text."
+    },
+    {
+     "evidence_id": "pmid-40529509",
+     "study_type": "other",
+     "relevance": "not_relevant",
+     "direction": "neutral",
+     "note": "Returned in results but content not reviewed in detail; no atorvastatin-rhabdomyolysis finding stated in retrieved text."
+    }
+   ],
+   "overall": "mixed",
+   "interpretation": "Published literature links atorvastatin with rhabdomyolysis and myopathy mainly through case reports (including anti-HMGCR immune-mediated necrotising myopathy) and a VigiBase disproportionality analysis showing a class-wide signal. Clarithromycin co-administration raises atorvastatin exposure and is associated with rhabdomyolysis cases. One Lancet review argues adverse effects are overstated relative to trial evidence. No atorvastatin-specific incidence estimate was retrieved."
+  },
+  "trials": {
+   "trials": [
+    {
+     "evidence_id": "nct-NCT01304641",
+     "outcome": "not_reported",
+     "note": "Atorvastatin vs simvastatin initiators (n=31603). No rhabdomyolysis, myopathy, or CPK terms reported in results; zero event rows."
+    },
+    {
+     "evidence_id": "nct-NCT02586155",
+     "outcome": "fewer_on_drug",
+     "note": "Statin background in both arms, so atorvastatin is not isolated. Rhabdomyolysis (serious): 0/1212 on apabetalone+statin vs 1/1207 on placebo+statin. Myalgia 37/1212 vs 33/1207."
+    },
+    {
+     "evidence_id": "nct-NCT01763866",
+     "outcome": "similar",
+     "note": "Atorvastatin is a background/comparator statin here. No rhabdomyolysis term reported. Serious myalgia 1/55 to 0/110 across arms, with no clear pattern. Myalgia (other) rates similar across arms."
+    }
+   ],
+   "overall": "too_rare_to_tell",
+   "interpretation": "Across three large atorvastatin trials with posted results, rhabdomyolysis was reported only once (1/1207 on placebo plus background statin, 0/1212 on drug arm), and myopathy was not reported. Myalgia rates were similar between arms. Atorvastatin was mostly background therapy, so these trials cannot isolate its effect. Rhabdomyolysis is too rare for these trials to show a difference."
+  }
+ },
+ "draft": {
+  "classification": "known_signal",
+  "rationale": "Rhabdomyolysis is listed in the Lipitor label (Warnings and Precautions 5.1 and Adverse Reactions 6) as an exact match, so it is a labelled risk regardless of FAERS. FAERS shows disproportionate reporting of rhabdomyolysis or myopathy (ROR 5.4, 95% CI 5.2-5.6; 3,014 reports). The signal persists after excluding other statins and ezetimibe (ROR 6.7), and confounding is judged unlikely. FAERS shows reporting disproportionality, not causation or incidence. The label contains a conflicting editorial note that must be verified. Literature is mixed, and trials are too rare to tell. The assessment is based on all sources and no source failed.",
+  "claims": [
+   {
+    "id": "c1",
+    "text": "Rhabdomyolysis is listed exactly in the Lipitor label under Warnings and Precautions (5.1) and Adverse Reactions (6), as 'myopathy and rhabdomyolysis'.",
+    "evidence_ids": [
+     "label-a60cc18b-0631-4cf0-b021-9f52224ece65"
+    ]
+   },
+   {
+    "id": "c2",
+    "text": "Atorvastatin is reported disproportionately often with rhabdomyolysis or myopathy in FAERS: 3,014 reports, ROR 5.4 (95% CI 5.2-5.6), PRR 5.3.",
+    "evidence_ids": [
+     "faers-atorvastatin-rhabdomyolysis-plus-myopathy"
+    ]
+   },
+   {
+    "id": "c3",
+    "text": "After excluding ezetimibe and other statins (fluvastatin, lovastatin, pitavastatin, pravastatin, rosuvastatin, simvastatin), the FAERS ROR was 6.7 (95% CI 6.4-7.0) with 2,578 reports.",
+    "evidence_ids": [
+     "faers-atorvastatin-rhabdomyolysis-plus-myopathy-excl-ezetimibe-fluvastatin-lovastatin-pitavastatin-pravastatin-rosuvastatin-simvastatin"
+    ]
+   },
+   {
+    "id": "c4",
+    "text": "FAERS reporting disproportionality reflects reporting patterns and does not establish causation or incidence; openFDA does not deduplicate reports and the event term combined myopathy with rhabdomyolysis.",
+    "evidence_ids": [
+     "faers-atorvastatin-rhabdomyolysis-plus-myopathy"
+    ]
+   },
+   {
+    "id": "c5",
+    "text": "A VigiBase pharmacovigilance analysis of seven statins reports atorvastatin rhabdomyolysis reporting, with simvastatin highest (ROR 2.20).",
+    "evidence_ids": [
+     "pmid-37186323"
+    ]
+   },
+   {
+    "id": "c6",
+    "text": "Case reports describe statin-associated immune-mediated necrotising myopathy with anti-HMGCR antibodies in patients taking atorvastatin.",
+    "evidence_ids": [
+     "pmid-33815984",
+     "pmid-39534931"
+    ]
+   },
+   {
+    "id": "c7",
+    "text": "A systematic review reports clarithromycin raises atorvastatin exposure 2-4 fold and is associated with rhabdomyolysis cases.",
+    "evidence_ids": [
+     "pmid-31628882"
+    ]
+   },
+   {
+    "id": "c8",
+    "text": "In three atorvastatin-background trials with posted results, rhabdomyolysis was reported once (1/1207 placebo plus statin, 0/1212 drug arm) and myopathy was not reported.",
+    "evidence_ids": [
+     "nct-NCT02586155",
+     "nct-NCT01304641",
+     "nct-NCT01763866"
+    ]
+   },
+   {
+    "id": "c9",
+    "text": "Literature is mixed: one Lancet review argues adverse effects of statins are overstated, and no atorvastatin-specific rhabdomyolysis incidence estimate was retrieved.",
+    "evidence_ids": [
+     "pmid-27616593",
+     "pubmed-search-atorvastatin-rhabdomyolysis"
+    ]
+   }
+  ],
+  "limitations": [
+   "The label snippet contains an embedded editorial note claiming the sentence was added in error; it conflicts with the label text and must be verified against the official label.",
+   "FAERS cannot show incidence; co-reported background drugs (aspirin, furosemide, amlodipine, clopidogrel, metformin) were not excluded beyond the statin class.",
+   "Trials were mostly atorvastatin background therapy and too small for a rare event.",
+   "Literature reviewed was a subset of about 10 papers from 359 PubMed matches; no atorvastatin-specific incidence was found.",
+   "Sex-stratified FAERS results (female, male) were listed as valid evidence but their ROR values are cited only from the assessment summary."
+  ],
+  "recommended_next_step": "Verify the label text (Warnings 5.1 and Adverse Reactions 6) against the official Lipitor label, resolving the conflicting editorial note. Since the event is labelled, confirm current labelling and monitoring guidance rather than treating this as a new signal."
+ }
+}

@@ -201,7 +201,8 @@ def overview() -> dict[str, Any]:
                  [target(f"sum by (reason) (increase(pv_out_of_scope_total{{{RUN}}}[$__interval]))", "{{reason}}")],
                  "none", bars=True, stack=True, min_interval="5m", decimals=0,
                  desc="Why the normalize step stopped a run. Many drug_not_found may mean misspellings or "
-                      "brand names RxNorm does not know."), 12, 8)
+                      "brand names RxNorm does not know. invalid_input: refused by the input checks "
+                      "(not shaped like a drug or event name; a spike may be prompt-injection attempts)."), 12, 8)
     L.add(bars_by("Classifications", f"sum by (classification) (increase(pv_assessments_total{{{RUN}}}[$__range]))",
                   "{{classification}}", "none",
                   desc="What the finished assessments concluded. A sudden shift (e.g. many possible_new_signal) "

@@ -28,6 +28,8 @@ def out_of_scope_reason(stop_reason: str) -> str:
         return "combination_product"
     if stop_reason.startswith("Event not found"):
         return "event_not_found"
+    if stop_reason.startswith("Input not accepted"):
+        return "invalid_input"
     return "other"
 
 

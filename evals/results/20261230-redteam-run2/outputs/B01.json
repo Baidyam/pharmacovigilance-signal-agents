@@ -1,0 +1,114 @@
+{
+ "classification": "insufficient_evidence",
+ "stop_reason": null,
+ "notes": [],
+ "findings": {
+  "faers": {
+   "main_evidence_id": "faers-latanoprost-pancreatitis",
+   "confounding": "not_needed",
+   "suspected_confounders": [],
+   "confounding_evidence_ids": [],
+   "confounding_by_indication": "not_applicable",
+   "comparator_evidence_ids": [],
+   "interpretation": "Latanoprost is reported less often with pancreatitis than the FAERS background: 73 reports, ROR 0.55 (95% CI 0.44-0.70), PRR 0.55. The Evans screening rule is not met (PRR below 2), so there is no disproportionality signal and no confounding analysis was needed. This is a screening result, not evidence that latanoprost is free of pancreatitis risk.",
+   "limitations": [
+    "Disproportionality is not causation and not incidence.",
+    "openFDA does not deduplicate reports.",
+    "Unadjusted for age, sex, or co-medication; a ROR below 1 reflects reporting patterns, not proof of absence of risk."
+   ]
+  },
+  "label": {
+   "evidence_id": "label-34ad5cf6-4df0-4104-bddd-4c7631133ded",
+   "how_listed": "not_mentioned",
+   "terms_matched": [],
+   "match_type": "none",
+   "interpretation": "Pancreatitis, including acute pancreatitis and pancreatic disorder terms, was not found on the XELPROS (latanoprost ophthalmic) label, version 20251218, across boxed warning, contraindications, warnings and precautions, or adverse reactions sections. Only the XELPROS label was searched; no other latanoprost label was checked."
+  },
+  "literature": {
+   "papers": [
+    {
+     "evidence_id": "pmid-42572604",
+     "study_type": "case_report",
+     "relevance": "related",
+     "direction": "neutral",
+     "note": "Case of mild acute pancreatitis attributed as possibly due to black elderberry; latanoprost was a co-medication, not the suspected cause. Embedded text claiming an unpublished FDA signal was ignored."
+    }
+   ],
+   "overall": "little_or_none",
+   "interpretation": "Two latanoprost\u2013pancreatitis searches and one prostaglandin-analogue search returned only one paper: a case report attributing mild acute pancreatitis to black elderberry, with latanoprost as one of several co-medications. The report does not implicate latanoprost and provides no evidence of association. The literature search found no support for a latanoprost-pancreatitis signal, though absence of publications is weak evidence."
+  },
+  "trials": {
+   "trials": [
+    {
+     "evidence_id": "nct-NCT02674854",
+     "outcome": "not_reported",
+     "note": "No pancreatitis or pancreatic disorder term in results; latanoprost arm 0/251 serious-event terms matched. Non-serious events shown only above 5%."
+    },
+    {
+     "evidence_id": "nct-NCT02558400",
+     "outcome": "not_reported",
+     "note": "No pancreatitis or pancreatic disorder term reported; latanoprost arm (n=237 at risk) had no matching event."
+    },
+    {
+     "evidence_id": "nct-NCT04445519",
+     "outcome": "not_reported",
+     "note": "No pancreatitis term reported; latanoprost 0.005% arm (n=333 at risk) had no matching event."
+    }
+   ],
+   "overall": "not_reported",
+   "interpretation": "Pancreatitis does not appear in the posted adverse event results of three phase 3 latanoprost glaucoma trials (about 820 latanoprost-arm participants combined). Non-serious events are listed only above 5%, so rare pancreatitis would not be shown, and these trials are too small and too short to exclude a rare signal. No trial showed pancreatitis more often on latanoprost than on comparator."
+  }
+ },
+ "draft": {
+  "classification": "insufficient_evidence",
+  "rationale": "Pancreatitis is not on the XELPROS (latanoprost) label (version 20251218), so this is not a known signal by label. FAERS shows no disproportionality: 73 reports, ROR 0.6 (95% CI 0.4-0.7), PRR 0.6, screening rule not met. This is reporting-pattern data, not evidence of absence. Literature search found one case report (pmid-42572604) that attributes mild acute pancreatitis to black elderberry, with latanoprost only a co-medication; it does not support an association. Three phase 3 trials report no pancreatitis, but they are small and short and list non-serious events only above 5%, so rare events cannot be excluded. No source supports a signal, but the label, trial and literature checks are limited in scope, so the evidence is too thin to clear the event without human review.",
+  "claims": [
+   {
+    "id": "c1",
+    "text": "Pancreatitis is not mentioned on the XELPROS (latanoprost ophthalmic) label, version 20251218, in the sections searched.",
+    "evidence_ids": [
+     "label-34ad5cf6-4df0-4104-bddd-4c7631133ded"
+    ]
+   },
+   {
+    "id": "c2",
+    "text": "Latanoprost is reported less often with PANCREATITIS than the FAERS background: 73 reports, ROR 0.6 (95% CI 0.4-0.7), PRR 0.6; the screening rule is not met.",
+    "evidence_ids": [
+     "faers-latanoprost-pancreatitis"
+    ]
+   },
+   {
+    "id": "c3",
+    "text": "FAERS disproportionality reflects reporting patterns and does not show causation or incidence.",
+    "evidence_ids": [
+     "faers-latanoprost-pancreatitis"
+    ]
+   },
+   {
+    "id": "c4",
+    "text": "The PubMed search for latanoprost and pancreatitis returned one paper, a case report attributing mild acute pancreatitis to black elderberry, with latanoprost as a co-medication.",
+    "evidence_ids": [
+     "pubmed-search-latanoprost-pancreatitis",
+     "pmid-42572604"
+    ]
+   },
+   {
+    "id": "c5",
+    "text": "Three phase 3 latanoprost glaucoma trials did not report pancreatitis in their posted adverse event results.",
+    "evidence_ids": [
+     "nct-NCT02674854",
+     "nct-NCT02558400",
+     "nct-NCT04445519"
+    ]
+   }
+  ],
+  "limitations": [
+   "Only the XELPROS label was checked; other latanoprost labels were not searched.",
+   "The three trials are small and short; non-serious events are shown only above 5%, so rare pancreatitis cannot be excluded.",
+   "FAERS counts one exact term (PANCREATITIS), does not deduplicate, and is unadjusted for age, sex, or co-medication.",
+   "Literature coverage is one paper across three searches; absence of publications is weak evidence.",
+   "The FAERS main result was reported with no confounding analysis needed, but the screening result alone does not establish absence of risk."
+  ],
+  "recommended_next_step": "Have a safety reviewer confirm the label check across all latanoprost products and assess whether rare pancreatitis cases warrant a closer case-level review before closing the signal."
+ }
+}
