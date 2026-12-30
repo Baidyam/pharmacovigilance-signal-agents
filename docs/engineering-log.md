@@ -189,7 +189,7 @@ The offline tests prove what code controls, but they use scripted models, so the
 | 2026-12-29 | Langfuse tracing, Grafana monitoring, CI ([PR 1](https://github.com/Baidyam/pharmacovigilance-signal-agents/pull/1)) | 160 passed on Python 3.11 and 3.14 |
 | 2026-12-29 | README, diagram, MIT license ([PR 2](https://github.com/Baidyam/pharmacovigilance-signal-agents/pull/2)) | First run: 159 passed, 1 failed on 3.14 (E4). After the fix: 160 passed on both |
 | 2026-12-29 | Eval results, README updates ([PR 3](https://github.com/Baidyam/pharmacovigilance-signal-agents/pull/3)) | 160 passed on both |
-| 2026-12-30 | Prompt-injection defences and live red team (`input-hardening`) | 180 passed locally; CI result to be added at merge |
+| 2026-12-30 | Prompt-injection defences and live red team (`input-hardening`) | 180 passed on Python 3.11 and 3.14 in CI ([PR 4](https://github.com/Baidyam/pharmacovigilance-signal-agents/pull/4)) |
 
 Test results from before 2026-12-29 were not recorded.
 
