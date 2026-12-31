@@ -1,6 +1,6 @@
 [project]
 name = "pv-signal-agents"
-version = "0.3.0"
+version = "0.3.1"
 description = "Multi-agent pharmacovigilance signal assessment over FAERS, drug labels, PubMed and ClinicalTrials.gov"
 readme = "README.md"
 requires-python = ">=3.11"

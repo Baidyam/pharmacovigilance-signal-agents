@@ -1,0 +1,27 @@
+# Keep secrets, local state and large artifacts out of the build context
+.env
+.env.*
+!.env.example
+ACCESS_LINKS.txt
+.git
+.github
+.venv
+venv
+**/__pycache__
+**/*.py[cod]
+*.egg-info
+build
+dist
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.cache
+.vscode
+runs
+evals/results/*/artifacts
+observability
+docs
+tests
+scripts
+Dockerfile
+.dockerignore
