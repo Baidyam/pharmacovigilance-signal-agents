@@ -10,7 +10,7 @@
 ![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-metrics-425CC7?logo=opentelemetry&logoColor=white)
 ![Grafana](https://img.shields.io/badge/Grafana-dashboards-F46800?logo=grafana&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-app-FF4B4B?logo=streamlit&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+[![Docker image](https://img.shields.io/badge/Docker-ghcr.io-2496ED?logo=docker&logoColor=white)](https://github.com/Baidyam/pharmacovigilance-signal-agents/pkgs/container/pharmacovigilance-signal-agents)
 ![Tests](https://img.shields.io/badge/tests-180%20offline-2EA44F)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -119,7 +119,7 @@ Drug safety and pharmacovigilance reviewers who screen many drug-event pairs, an
 | UI | Streamlit | Interactive assessment, saved runs, evaluation charts |
 | Tracing | Langfuse (OpenTelemetry based) | Per-run traces, scores, cost |
 | Metrics and dashboards | OpenTelemetry SDK, OTel Collector, Prometheus, Grafana | Latency, cost, outcomes, system health, alerts |
-| Containers | Docker, Docker Compose | Runs the monitoring stack (OTel Collector, Prometheus, Grafana) as three containers |
+| Containers | Docker, Docker Compose, GitHub Container Registry | One published image for the app, CLI and MCP server; the monitoring stack (OTel Collector, Prometheus, Grafana) as three containers |
 | Testing and CI | pytest, GitHub Actions | 180 offline tests on Python 3.11 and 3.14, config validation |
 | Evaluation | Custom kit; OpenAI and Google models as independent judges | Signal-detection metrics, faithfulness, judge agreement |
 
@@ -366,7 +366,8 @@ pharmacovigilance-signal-agents/
 ├── tests/                180 offline tests; live API and paid model tests behind markers
 ├── scripts/              tool demo and MCP smoke test
 ├── docs/                 architecture diagram, screenshots, project summary
-├── .github/workflows/    CI
+├── .github/workflows/    CI; publishing (Docker image to ghcr.io, wheel to the release)
+├── Dockerfile            one image: Streamlit app (default), pv-assess, pv-mcp
 ├── .env.example
 └── pyproject.toml
 ```
@@ -379,7 +380,7 @@ pharmacovigilance-signal-agents/
 
 - Python 3.11+ and Git
 - An [OpenRouter](https://openrouter.ai/keys) API key (models). openFDA and NCBI keys are optional (higher rate limits).
-- Optional: Docker (monitoring stack) and a [Langfuse](https://langfuse.com) project (tracing).
+- Optional: Docker (app image and monitoring stack) and a [Langfuse](https://langfuse.com) project (tracing).
 
 ### Install
 
@@ -414,6 +415,26 @@ Add `OPENROUTER_API_KEY` to `.env`. Everything else is optional and documented i
 
 For Claude Desktop, add `{"mcpServers": {"pv-signal": {"command": "<venv>/bin/pv-mcp"}}}` to `claude_desktop_config.json`. If a client cannot find `.env`, set `PV_ENV_FILE`.
 
+### Run with Docker
+
+The published image needs no Python setup. It holds the Streamlit app (default), `pv-assess` and `pv-mcp`; keys come from your `.env` at run time and are never baked into the image.
+
+```bash
+docker run --rm -p 127.0.0.1:8501:8501 --env-file .env -v pv-runs:/app/runs \
+  ghcr.io/baidyam/pharmacovigilance-signal-agents:latest
+```
+
+| Task | Command (add `--env-file .env` to each) |
+|---|---|
+| Web app | `docker run --rm -p 127.0.0.1:8501:8501 -v pv-runs:/app/runs ghcr.io/baidyam/pharmacovigilance-signal-agents` |
+| Assess one pair | `docker run --rm -v pv-runs:/app/runs ghcr.io/baidyam/pharmacovigilance-signal-agents pv-assess atorvastatin rhabdomyolysis` |
+| MCP server (HTTP) | `docker run --rm -p 127.0.0.1:8000:8000 ghcr.io/baidyam/pharmacovigilance-signal-agents pv-mcp --transport http --host 0.0.0.0` |
+| Build it yourself | `docker build -t pv-signal-agents .` |
+
+Saved runs live in the `pv-runs` volume; mount a volume at `/home/app/.cache/pv-signal-agents` to keep the API cache too. Publish ports on `127.0.0.1` only: the MCP server has no authentication. To send metrics to the monitoring stack below, add `-e PV_OTLP_ENDPOINT=http://host.docker.internal:4318` (inside a container, `localhost` is the container itself).
+
+Each GitHub Release builds and smoke-tests the image for `linux/amd64` and `linux/arm64`, pushes it to [GitHub Container Registry](https://github.com/Baidyam/pharmacovigilance-signal-agents/pkgs/container/pharmacovigilance-signal-agents) as `X.Y.Z`, `X.Y` and `latest`, and attaches the Python wheel and source archive to the [release](https://github.com/Baidyam/pharmacovigilance-signal-agents/releases).
+
 ### Monitoring stack (optional)
 
 Set `GRAFANA_ADMIN_PASSWORD` and `PV_OTLP_ENDPOINT=http://localhost:4318` in `.env`, then:
@@ -435,7 +456,7 @@ python -m pytest -m llm          # real model calls (costs a little)
 ```
 
 - **Unit and integration tests** cover every data tool against recorded responses, the statistics, the MCP envelope, agent validation rules, the LangGraph pipeline with scripted models, the evaluation metrics, the Streamlit app and the observability layer (span hierarchy, metric names, failure modes).
-- **CI** (GitHub Actions) runs the offline suite on Python 3.11 and 3.14 on every push and pull request, checks that the Grafana dashboards match their generator, and validates the Docker Compose, Prometheus and collector configs.
+- **CI** (GitHub Actions) runs the offline suite on Python 3.11 and 3.14 on every push and pull request, builds the Docker image and checks that the app, CLI and MCP server start in it with no `.env` inside, checks that the Grafana dashboards match their generator, and validates the Docker Compose, Prometheus and collector configs.
 - **Input validation**: bounded, typed tool inputs (Pydantic); unknown drugs and events, and input not shaped like a drug or event name, are rejected before any model call.
 - **Engineering log**: every issue found by tests, evaluations or review, with its root cause, fix, commit and evidence, plus the test inventory, injection tests and an index of all evaluation runs: [`docs/engineering-log.md`](docs/engineering-log.md).
 - **Logging and tracing**: every run writes a JSONL trace of each model and tool call with tokens and cost; Langfuse and Prometheus add browsable traces and time series.
@@ -471,7 +492,8 @@ python -m pytest -m llm          # real model calls (costs a little)
 - [ ] Lower the human-review rate without losing sensitivity.
 - [ ] Validate the LLM judge against expert pharmacovigilance reviewers.
 - [ ] Expand the test set beyond 42 cases for tighter confidence intervals.
-- [ ] Container image for the app and MCP server; hosted deployment with authentication.
+- [x] Container image for the app and MCP server, published to ghcr.io on each release.
+- [ ] Hosted deployment with authentication.
 - [ ] User and session IDs on traces; per-user budgets.
 - [ ] Shared cache and run store (Postgres or Redis) for multi-instance deployment.
 - [ ] Alert delivery (email or Slack) for the Grafana rules.
